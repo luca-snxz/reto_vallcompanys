@@ -90,6 +90,92 @@ def normalizar_tono(valor):
     return DEFAULT_TONE
 
 
+# ----------------------------------------------------------------------
+# Ambigüedad mañana/tarde («a las 2»)
+# ----------------------------------------------------------------------
+
+NUMEROS = {
+    "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+    "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+}
+_NUM = r"(\d{1,2}|" + "|".join(NUMEROS) + r")"
+# «a las 2», «para las 8», «sobre las dos», «a eso de las 9», «a la una»
+RE_HORA_DICHA = re.compile(r"\b(?:a|para|sobre|hacia|de)\s+las?\s+" + _NUM + r"\b")
+
+# Franja dicha junto a la hora (estricta: «mañana» suelto es «el día siguiente»).
+RE_PM_ESTRICTA = re.compile(
+    r"\b(?:de la|por la|esta) (?:tarde|noche)\b|\bmediodia\b|\bp ?m\b"
+)
+RE_AM_ESTRICTA = re.compile(
+    r"\b(?:de la|por la) (?:manana|madrugada)\b|\besta manana\b|\bmadrugada\b|\ba ?m\b"
+)
+# Respuesta a «¿de la mañana o de la tarde?» (aquí «mañana» sí es la franja).
+RE_PM_RESPUESTA = re.compile(r"\b(?:tarde|noche|mediodia|p ?m)\b")
+RE_AM_RESPUESTA = re.compile(r"\b(?:manana|madrugada|temprano|a ?m)\b")
+# Mensaje que SOLO responde a la franja (no trae ninguna fecha nueva).
+RE_SOLO_FRANJA = re.compile(
+    r"^(?:(?:pues|es|son|seria|sera) )?(?:a las? \S+ )?(?:de |por )?(?:la )?"
+    r"(?:manana|tarde|noche|madrugada|mediodia|a ?m|p ?m)(?: por favor)?$"
+)
+
+
+def hora_dicha(texto):
+    """Hora (int) que el usuario dice como «a las N» en el texto normalizado, o None."""
+    m = RE_HORA_DICHA.search(texto)
+    if not m:
+        return None
+    valor = m.group(1)
+    return NUMEROS[valor] if valor in NUMEROS else int(valor)
+
+
+def es_hora_ambigua(hora):
+    """1..11 puede ser de mañana o de tarde. 0, 12 y 13..23 no son ambiguas."""
+    return hora is not None and 1 <= hora <= 11
+
+
+def franja(texto, estricta=True):
+    """'pm', 'am' o None según el texto normalizado. PM gana («mañana por la tarde»)."""
+    re_pm, re_am = (
+        (RE_PM_ESTRICTA, RE_AM_ESTRICTA) if estricta else (RE_PM_RESPUESTA, RE_AM_RESPUESTA)
+    )
+    if re_pm.search(texto):
+        return "pm"
+    if re_am.search(texto):
+        return "am"
+    return None
+
+
+def es_solo_franja(texto):
+    return bool(RE_SOLO_FRANJA.match(texto))
+
+
+def base_12h(hora_llm, hora_texto):
+    """Hora en formato 12h (0..11) para preguntar la franja.
+
+    Usa los minutos del LLM si su hora encaja con lo que dijo el usuario
+    («a las 2 y media» -> 02:30 o 14:30; «a las 2 menos cuarto» -> 01:45).
+    Si no, la hora dicha en punto.
+    """
+    t = parse_hora(hora_llm)
+    if t and t.hour % 12 in (hora_texto % 12, (hora_texto - 1) % 12):
+        return time(t.hour % 12, t.minute)
+    return time(hora_texto % 12, 0)
+
+
+def aplicar_franja(base, franja_valor):
+    """`base` en 12h (time o 'HH:MM') + 'am'/'pm' -> 'HH:MM' en 24h."""
+    t = parse_hora(base) if isinstance(base, str) else base
+    hora = t.hour % 12 + (12 if franja_valor == "pm" else 0)
+    return time(hora, t.minute).strftime(FORMATO_HORA)
+
+
+def hora_hablada(base):
+    """'2' o '2:30' para la pregunta."""
+    t = parse_hora(base) if isinstance(base, str) else base
+    hora = t.hour % 12 or 12
+    return f"{hora}" if t.minute == 0 else f"{hora}:{t.minute:02d}"
+
+
 def combinar(fecha, hora):
     return datetime.combine(fecha, hora)
 

@@ -203,6 +203,21 @@ class ReminderAgent:
             self.set_estado(llm_estado)
             return
 
+        # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
+        pendiente = self.resolver_franja(reminder)
+        if pendiente:
+            self.chatGPTResponse["ModelParms"]["PendienteHora"] = pendiente
+            reminder["Hora"] = ""
+            resultado = self.validateReminder(reminder)
+            self.chatGPTResponse["ModelParms"]["Reminder"] = resultado["reminder"]
+            self.set_estado("REM_CAPTURE")
+            if reminder["Fecha"] and not resultado["reminder"]["Fecha"]:
+                self.set_message(resultado["mensaje"])  # la fecha tampoco vale: primero eso
+            else:
+                hora = fechas.hora_hablada(pendiente)
+                self.set_message(f"¿A las {hora} de la mañana o de la tarde?")
+            return
+
         sin_datos = not (reminder["Fecha"] or reminder["Hora"] or reminder["Texto"])
         if sin_datos and llm_estado in ("", "REM_WAITING_REQUEST"):
             self.set_estado("REM_WAITING_REQUEST")
@@ -237,6 +252,41 @@ class ReminderAgent:
         pantalla, voz = self.describir(resultado["instante"], reminder)
         self.set_estado("REM_CONFIRM", validado=True)
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
+
+    def resolver_franja(self, reminder):
+        """Corrige `reminder["Hora"]` según mañana/tarde. Devuelve la hora pendiente
+        ('HH:MM' en 12h) si hay que preguntar la franja, o None.
+
+        - El usuario dice «a las N» (N de 1 a 11) sin franja -> se pregunta.
+        - Dice la franja («a las 2 de la tarde») -> se aplica aunque el LLM se equivoque.
+        - Había una pregunta pendiente y responde «de la tarde» -> se aplica; si el
+          mensaje es solo la franja, se mantiene la fecha anterior (el LLM podría
+          confundir «de la mañana» con «mañana» = día siguiente).
+        - Había pregunta pendiente y dice otra cosa sin hora -> sigue pendiente.
+        """
+        texto = normalizar_frase(self.userMessageText)
+        pendiente = str(self.prev_parms().get("PendienteHora") or "")
+        hora_texto = fechas.hora_dicha(texto)
+
+        if hora_texto is not None:
+            if not fechas.es_hora_ambigua(hora_texto):
+                return None  # «a las 12», «a las 21»: el LLM ya la tiene en 24h
+            base = fechas.base_12h(reminder["Hora"], hora_texto)
+            franja = fechas.franja(texto, estricta=True)
+            if franja:
+                reminder["Hora"] = fechas.aplicar_franja(base, franja)
+                return None
+            return base.strftime(fechas.FORMATO_HORA)
+
+        if not pendiente or fechas.parse_hora(pendiente) is None:
+            return None
+        franja = fechas.franja(texto, estricta=False)
+        if not franja:
+            return pendiente
+        reminder["Hora"] = fechas.aplicar_franja(pendiente, franja)
+        if fechas.es_solo_franja(texto):
+            reminder["Fecha"] = self.prev_reminder()["Fecha"]
+        return None
 
     def validateReminder(self, reminder):
         """Valida y normaliza un recordatorio.

@@ -32,6 +32,9 @@ Como rellenar Reminder:
   "a las 8 y media" -> "08:30", "a las 5 de la tarde" -> "17:00").
   Para "en 10 minutos" o "dentro de 2 horas", suma a la hora actual y rellena Fecha y Hora.
   Si el usuario no dice ninguna hora, deja Hora como estaba (vacia si no habia).
+- Si el estado previo trae "PendienteHora", el servidor acaba de preguntar
+  "de la manana o de la tarde". Una respuesta como "de la manana" o "por la tarde"
+  NO es una fecha: no cambies Fecha. El servidor calcula la Hora.
 - NUNCA inventes una fecha o una hora que el usuario no haya dicho.
 - Si el usuario da una fecha u hora imposible (31 de febrero, 25:00), copiala tal cual
   ("31-02-2027", "25:00"): el servidor la rechazara y pedira otra.
