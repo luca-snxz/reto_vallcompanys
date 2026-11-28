@@ -13,7 +13,7 @@ GUIA_PEDIDO_PIENSO.md (Lineas -> LineasPienso -> Kilos/Silo).
 import copy
 import math
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 HORA_CORTE = 13
 KILOS_MIN = 5000
@@ -23,7 +23,12 @@ KILOS_MAX = 27000
 # --------------------------------------------------------------------------- fecha de entrega
 
 def ahora_espana():
-    return datetime.now(ZoneInfo("Europe/Madrid"))
+    """Hora de España. En Windows sin el paquete `tzdata` no hay zonas horarias: se usa la hora
+    local del ordenador (estamos en España), sin añadir dependencias."""
+    try:
+        return datetime.now(ZoneInfo("Europe/Madrid"))
+    except ZoneInfoNotFoundError:
+        return datetime.now()
 
 
 def _siguiente_laborable(dia):
@@ -89,7 +94,14 @@ def dividir_pedido(pedido, maximo=KILOS_MAX, minimo=KILOS_MIN):
     """Divide un pedido de mas de `maximo` kg en varios, a partes iguales, cada uno con total
     entre `minimo` y `maximo`. Si no hace falta dividir, devuelve [pedido]. Los hijos conservan
     Granja, FechaPedido, LoteGranja y Observaciones."""
-    total = total_kilos(pedido)
+    try:
+        items = [(g["Pienso"], l["Silo"], _kilos(l["Kilos"]))
+                 for g in pedido["Lineas"] for l in g["LineasPienso"]]
+    except (KeyError, TypeError, ValueError):
+        return [pedido]  # pedido incompleto o kilos no numéricos: que lo rechace la validación
+    if any(k <= 0 for _, _, k in items):
+        return [pedido]  # cada línea > 0: que lo rechace la validación
+    total = sum(k for _, _, k in items)
     if total <= maximo:
         return [pedido]
     n = math.ceil(total / maximo)
@@ -98,8 +110,6 @@ def dividir_pedido(pedido, maximo=KILOS_MAX, minimo=KILOS_MIN):
     if min(objetivos) < minimo:
         return [pedido]  # no se puede cumplir el minimo: lo rechazara la validacion normal
 
-    items = [(g["Pienso"], l["Silo"], _kilos(l["Kilos"]))
-             for g in pedido["Lineas"] for l in g["LineasPienso"]]
     idx = 0
     hijos = []
     for objetivo in objetivos:
@@ -164,6 +174,12 @@ def mensaje_granja(farm, programa):
 
 # --------------------------------------------------------------------------- secundarios
 
+def es_secundario(pienso, piensos):
+    """True si el pienso es de ENGORDE y no es principal en ninguna etapa del catálogo."""
+    filas = [p for p in piensos if p["Pienso"] == pienso and p.get("Etapa") not in (None, "")]
+    return bool(filas) and not any(p.get("Principal") for p in filas)
+
+
 def validar_secundario(pienso, kilos, programa, piensos):
     """Pienso secundario (Principal=false) de ENGORDE: solo en su etapa y hasta el pendiente
     (Prevista - Real) de esa etapa. Devuelve None si vale o un mensaje de error corto.
@@ -177,6 +193,10 @@ def validar_secundario(pienso, kilos, programa, piensos):
     etapa = etapa_actual(programa.get("rows", []))
     if etapa not in etapas:
         return f"{pienso} no corresponde a la etapa actual ({etapa})."
+    ultima = max(int(r["Etapa"]) for r in programa["rows"] if r.get("Etapa") not in (None, ""))
+    medicado = any(p.get("Medicado") for p in piensos if p["Pienso"] == pienso)
+    if medicado and etapa == ultima:  # regla 6 obligatoria: nada medicado en la última etapa
+        return f"{pienso} es medicado y no vale en la última etapa."
     fila = next(r for r in programa["rows"] if int(r["Etapa"]) == etapa)
     pendiente = _pendiente(fila)
     if _kilos(kilos) > pendiente:

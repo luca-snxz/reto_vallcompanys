@@ -76,6 +76,12 @@ class DividirTest(unittest.TestCase):
                     acumulado[clave] = acumulado.get(clave, 0) + int(l["Kilos"])
         self.assertEqual(acumulado, {("CC-31", "1"): 20000, ("CC-31", "2"): 15000, ("CC-32", "3"): 10000})
 
+    def test_lineas_raras_no_se_dividen(self):
+        for p in [self.pedido(("CC-31", [(30000, "1"), (0, "2")])),
+                  self.pedido(("CC-31", [("muchos", "1")]))]:
+            with self.subTest(p):
+                self.assertEqual(op.dividir_pedido(p), [p])
+
     def test_tres(self):
         hijos = op.dividir_pedido(self.pedido(("CC-31", [(60000, "1")])))
         self.assertEqual([op.total_kilos(h) for h in hijos], [20000] * 3)
@@ -108,6 +114,15 @@ class SecundarioTest(unittest.TestCase):
         self.assertIn("no es un pienso secundario", op.validar_secundario("CC-21", 100, p, PIENSOS))
         f, p = granja("0003")
         self.assertIn("madres", op.validar_secundario("CC-22", 100, p, PIENSOS))
+        self.assertTrue(op.es_secundario("CC-22", PIENSOS))
+        self.assertTrue(op.es_secundario("CL-03", PIENSOS))
+        self.assertFalse(op.es_secundario("CC-21", PIENSOS))
+        self.assertFalse(op.es_secundario("CM-20", PIENSOS))
+
+    def test_medicado_ultima_etapa(self):
+        f, p = granja("0004")  # etapa actual 4 (la última), pendiente 16400
+        self.assertIn("medicado", op.validar_secundario("CL-03", 100, p, PIENSOS))
+        self.assertIsNone(op.validar_secundario("CC-42", 100, p, PIENSOS))
 
 
 class ListadosTest(unittest.TestCase):
