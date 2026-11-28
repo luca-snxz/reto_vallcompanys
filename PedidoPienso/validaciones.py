@@ -117,3 +117,50 @@ def limites_etapa(row):
     minimo = prevista * (1 - (row.get("DesvioInf") or 0) / 100)
     maximo = prevista * (1 + (row.get("Desvio") or 0) / 100)
     return minimo, maximo
+
+
+def validar_programa_engorde(pedido, rows, piensos):
+    """Regla 6 (ENGORDE): etapa permitida, minimo para pasar, maximo y medicados.
+
+    `rows` es get_farm_program(granja)["program"]["rows"] y `piensos` es
+    get_piensos()["piensos"]. Los limites se aplican a Real + kilos del pedido
+    en esa etapa, sumando todas sus lineas.
+    """
+    por_etapa = {int(r["Etapa"]): r for r in rows or []}
+    if not por_etapa:
+        return ["La granja no tiene programa de engorde."]
+    etapa_de_pienso = {str(r.get("Pienso") or "").strip(): e for e, r in por_etapa.items()}
+    medicados = {str(p.get("Pienso") or "").strip() for p in piensos or [] if p.get("Medicado")}
+    actual = etapa_actual(rows)
+    ultima = max(por_etapa)
+
+    errores = []
+    kilos_etapa = {}
+    for pienso, _, kilos_original in iterar_lineas(pedido):
+        etapa = etapa_de_pienso.get(pienso)
+        if etapa is None or etapa < actual:
+            errores.append(f"{pienso}: este pienso no esta disponible en la granja-etapa actual.")
+            continue
+        if etapa == ultima and pienso in medicados:
+            errores.append(f"{pienso} es medicado y no se permite en la ultima etapa.")
+            continue
+        kilos_etapa[etapa] = kilos_etapa.get(etapa, 0) + (a_kilos(kilos_original) or 0)
+
+    for etapa in sorted(kilos_etapa):
+        for anterior in range(actual, etapa):
+            fila = por_etapa[anterior]
+            minimo, _ = limites_etapa(fila)
+            proyectado = (fila.get("Real") or 0) + kilos_etapa.get(anterior, 0)
+            if proyectado < minimo:
+                faltan = math.ceil(minimo - proyectado)
+                errores.append(
+                    f"Faltan {faltan} kg de etapa {anterior} para pedir etapa {etapa}."
+                )
+                break
+        fila = por_etapa[etapa]
+        _, maximo = limites_etapa(fila)
+        real = fila.get("Real") or 0
+        if real + kilos_etapa[etapa] > maximo:
+            quedan = max(0, math.floor(maximo - real))
+            errores.append(f"Etapa {etapa}: solo quedan {quedan} kg hasta el maximo.")
+    return errores

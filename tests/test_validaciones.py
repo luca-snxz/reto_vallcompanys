@@ -10,6 +10,7 @@ from PedidoPienso.validaciones import (  # noqa: E402
     kilos_por_silo,
     limites_etapa,
     validar_kilos,
+    validar_programa_engorde,
     validar_programa_madres,
     validar_silos,
 )
@@ -124,6 +125,73 @@ class TestEtapas(unittest.TestCase):
         minimo, maximo = limites_etapa({"Prevista": 25000, "DesvioInf": 25, "Desvio": 40})
         self.assertAlmostEqual(minimo, 18750)
         self.assertAlmostEqual(maximo, 35000)
+
+
+def fila_engorde(etapa, pienso, real, prevista=25000, desvio_inf=25, desvio=40):
+    return {
+        "Granja": "0004", "Pienso": pienso, "Descripcion": "", "Etapa": etapa,
+        "Prevista": prevista, "Real": real, "DesvioInf": desvio_inf, "Desvio": desvio,
+    }
+
+
+PIENSOS_ENGORDE = [
+    {"Pienso": "CC-31", "Descripcion": "", "Principal": True, "Medicado": False, "Etapa": 3},
+    {"Pienso": "CC-41", "Descripcion": "", "Principal": True, "Medicado": False, "Etapa": 4},
+    {"Pienso": "CC-41M", "Descripcion": "", "Principal": True, "Medicado": True, "Etapa": 4},
+]
+
+
+class TestProgramaEngorde(unittest.TestCase):
+    def rows(self, real_etapa3=12700, real_etapa4=0, pienso4="CC-41"):
+        return [
+            fila_engorde(1, "CC-11", 20000),
+            fila_engorde(2, "CC-21", 20000),
+            fila_engorde(3, "CC-31", real_etapa3),
+            fila_engorde(4, pienso4, real_etapa4),
+        ]
+
+    def test_pienso_etapa_actual_ok(self):
+        self.assertEqual(validar_programa_engorde(pedido(("CC-31", [("6000", "1")])), self.rows(), PIENSOS_ENGORDE), [])
+
+    def test_pienso_etapa_anterior_rechazado(self):
+        errores = validar_programa_engorde(pedido(("CC-21", [("6000", "1")])), self.rows(), PIENSOS_ENGORDE)
+        self.assertEqual(len(errores), 1)
+        self.assertIn("no esta disponible", errores[0])
+
+    def test_pienso_fuera_del_programa_rechazado(self):
+        self.assertEqual(len(validar_programa_engorde(pedido(("XX-99", [("6000", "1")])), self.rows(), PIENSOS_ENGORDE)), 1)
+
+    def test_guia_5000_no_alcanza_minimo_para_etapa_4(self):
+        p = pedido(("CC-31", [("5000", "1")]), ("CC-41", [("1000", "2")]))
+        errores = validar_programa_engorde(p, self.rows(), PIENSOS_ENGORDE)
+        self.assertEqual(errores, ["Faltan 1050 kg de etapa 3 para pedir etapa 4."])
+
+    def test_guia_6050_alcanza_minimo_y_permite_etapa_4(self):
+        p = pedido(("CC-41", [("1000", "2")]), ("CC-31", [("6050", "1")]))
+        self.assertEqual(validar_programa_engorde(p, self.rows(), PIENSOS_ENGORDE), [])
+
+    def test_guia_supera_maximo(self):
+        errores = validar_programa_engorde(pedido(("CC-31", [("5000", "1")])), self.rows(real_etapa3=33000), PIENSOS_ENGORDE)
+        self.assertEqual(errores, ["Etapa 3: solo quedan 2000 kg hasta el maximo."])
+
+    def test_maximo_suma_varias_lineas_de_la_etapa(self):
+        p = pedido(("CC-31", [("1500", "1"), ("1500", "2")]))
+        self.assertEqual(len(validar_programa_engorde(p, self.rows(real_etapa3=33000), PIENSOS_ENGORDE)), 1)
+
+    def test_medicado_en_ultima_etapa_rechazado(self):
+        rows = self.rows(real_etapa3=20000, real_etapa4=100, pienso4="CC-41M")
+        errores = validar_programa_engorde(pedido(("CC-41M", [("6000", "1")])), rows, PIENSOS_ENGORDE)
+        self.assertEqual(len(errores), 1)
+        self.assertIn("medicado", errores[0])
+
+    def test_no_medicado_en_ultima_etapa_ok(self):
+        rows = self.rows(real_etapa3=20000, real_etapa4=100)
+        self.assertEqual(validar_programa_engorde(pedido(("CC-41", [("6000", "1")])), rows, PIENSOS_ENGORDE), [])
+
+    def test_todo_a_cero_empieza_en_etapa_1(self):
+        rows = [fila_engorde(1, "CC-11", 0), fila_engorde(2, "CC-21", 0)]
+        self.assertEqual(validar_programa_engorde(pedido(("CC-11", [("6000", "1")])), rows, PIENSOS_ENGORDE), [])
+        self.assertEqual(len(validar_programa_engorde(pedido(("CC-21", [("6000", "1")])), rows, PIENSOS_ENGORDE)), 1)
 
 
 if __name__ == "__main__":
