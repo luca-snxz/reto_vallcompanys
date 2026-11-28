@@ -203,6 +203,30 @@ class TiempoRelativoTest(unittest.TestCase):
             self.assertEqual(fechas.minutos_relativos(texto), minutos, texto)
 
 
+class AlarmasSinTextoTest(unittest.TestCase):
+    """Otra alarma sin texto ese día, a otra hora: se avisa, pero no es «otro igual»."""
+
+    def resumen(self, hora, brain):
+        return turno("pon una alarma el lunes", llm(fecha="30-11-2026", hora=hora), None, brain)
+
+    def test_otra_hora_no_es_igual(self):
+        r, _ = self.resumen("08:00", FakeBrain(pendientes=[ALARMA]))  # ALARMA: 30/11 07:30
+        self.assertIn('ya tienes "alarma"', r["reply"])  # el aviso de Eric se mantiene
+        self.assertIn("a otra hora", r["reply"])
+        self.assertNotIn("otro igual", r["reply"] + r["voice_reply"])  # antes: «¿Creo otro igual?»
+        self.assertTrue(r["reply"].endswith("¿La pongo también?"))
+
+    def test_misma_hora_si_es_duplicado(self):
+        r, _ = self.resumen("07:30", FakeBrain(pendientes=[ALARMA]))
+        self.assertTrue(r["reply"].endswith("¿Creo otro igual?"))
+
+    def test_si_la_crea(self):
+        brain = FakeBrain(pendientes=[ALARMA])
+        r1, brain = self.resumen("08:00", brain)
+        turno("sí", llm(estado="REM_CREATE", fecha="30-11-2026", hora="08:00"), r1["agent_state"], brain)
+        self.assertEqual(brain.creados, [{"text": "", "scheduled_at": "2026-11-30 08:00", "tone": "tono1"}])
+
+
 class VariasHorasTest(unittest.TestCase):
     """«a las 2 vacas» dentro del aviso no es otro recordatorio."""
 

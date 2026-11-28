@@ -588,8 +588,18 @@ class ReminderAgent:
         resumen = self.chatGPTResponse["Message_text"].replace("\n¿Lo creo?", "")
         if duplicados:
             otro = duplicados[0]
-            cuando_otro = consultas.cuando_hablado(consultas.instante(otro), hoy)
+            instante_otro = consultas.instante(otro)
+            cuando_otro = consultas.cuando_hablado(instante_otro, hoy)
             etiqueta = consultas.etiqueta(otro)
+            if not reminder.get("Texto") and instante_otro.replace(second=0) != cuando.replace(second=0):
+                # Alarma sin texto y ese día ya hay otra, pero a OTRA hora: se avisa (decisión de
+                # Eric) sin llamarla «igual», que no lo es (auditoría). Un «sí» la crea.
+                self.set_message(
+                    f'Ojo: ya tienes "{etiqueta}" {cuando_otro} (#{otro.get("reminder_id")}), '
+                    f"a otra hora.\n{resumen}\n¿La pongo también?",
+                    f"Ojo, ya tienes otra alarma {cuando_otro}. ¿La pongo también?",
+                )
+                return
             self.set_message(
                 f'Ojo: ya tienes "{etiqueta}" {cuando_otro} (#{otro.get("reminder_id")}).\n'
                 f"{resumen}\n¿Creo otro igual?",
