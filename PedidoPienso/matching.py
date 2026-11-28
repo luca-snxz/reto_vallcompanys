@@ -164,6 +164,26 @@ def _numeros_sueltos(texto):
             if t.isdigit() and not (i + 1 < len(tokens) and tokens[i + 1] in CANTIDAD)]
 
 
+# Tras estas palabras el número es de otra cosa: «granja 9 silo 2» no es la granja 0002.
+NO_ES_GRANJA = SILO | {"sitja", "sitjas", "lote", "lotes", "etapa", "etapas", "tono"}
+
+
+def _numeros_de_granja(texto):
+    """(números que pueden ser la granja, todos los sueltos). Ni cantidades ni los que van tras
+    «silo», «lote»... Si alguno va justo tras «granja», solo esos son la granja; los demás
+    sueltos se devuelven aparte para la comprobación de «granja 9 y 2500»."""
+    tokens = _tokens_normalizados(texto)
+    tras_granja, otros = [], []
+    for i, t in enumerate(tokens):
+        if not t.isdigit() or (i + 1 < len(tokens) and tokens[i + 1] in CANTIDAD):
+            continue
+        anterior = tokens[i - 1] if i else ""
+        if anterior in NO_ES_GRANJA:
+            continue
+        (tras_granja if anterior in ("granja", "granjas") else otros).append(int(t))
+    return (tras_granja or otros), tras_granja + otros
+
+
 def _pedir_confirmacion(resultado):
     """Un 'ok' que no es seguro pasa a 'varios' con los mismos candidatos: el agente pregunta."""
     if resultado["estado"] == "ok":
@@ -254,7 +274,7 @@ def resolver_granja(texto, farms):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
     palabras, _ = _analizar(texto)
-    numeros = _numeros_sueltos(texto)  # 'seis mil kilos' no es la granja 0006
+    numeros, sueltos = _numeros_de_granja(texto)  # ni 'seis mil kilos' ni 'silo 2' son la granja
     vocab = set()
     for farm in farms:
         vocab.update(_tokens(farm.get("Nombre") or ""), _tokens(farm.get("Localidad") or ""))
@@ -296,7 +316,7 @@ def resolver_granja(texto, farms):
         # Solo el número decide. Si la frase trae otro número que no es de ninguna granja
         # («34.300 germans jakesa ... número 2»), no está claro que el 2 sea la granja.
         codigos = {int(c) for c, _, _, _ in datos if c.isdigit()}
-        if any(n not in codigos for n in numeros):
+        if any(n not in codigos for n in sueltos):
             resultado = _pedir_confirmacion(resultado)
     return resultado
 

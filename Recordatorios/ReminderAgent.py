@@ -776,6 +776,10 @@ class ReminderAgent:
         franja = fechas.franja_para(pendiente, texto, estricta=False)
         if not franja:
             return pendiente
+        if not self.prev_reminder()["Fecha"] and texto.strip(" .!?¿¡") in ("manana", "para manana"):
+            # Falta el día («ayer ya ha pasado, dime otro»): «Mañana» es el día, no «de la
+            # mañana». Se sigue preguntando la franja (visto con el LLM real).
+            return pendiente
         reminder["Hora"] = fechas.aplicar_franja(pendiente, franja)
         if fechas.es_solo_franja(texto):
             reminder["Fecha"] = self.prev_reminder()["Fecha"]
@@ -861,6 +865,12 @@ class ReminderAgent:
 
         if errores:
             return resultado(False, " ".join(errores) + " Dímela otra vez.")
+        if fecha and not hora and fecha < ahora.date():
+            # «Recuérdame regar ayer a las 9»: decir ya que el día ha pasado, en vez de
+            # preguntar antes si es de la mañana o de la tarde (visto con el LLM real).
+            normalizado["Fecha"] = ""
+            return resultado(False, f"El {fechas.fecha_legible(fecha)} ya ha pasado. "
+                                    "Dime un día y una hora futuros.")
         if not fecha_txt and not hora_txt:
             return resultado(False, "¿Para qué día y a qué hora?")
         if not fecha_txt:

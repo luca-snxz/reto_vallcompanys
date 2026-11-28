@@ -1544,6 +1544,26 @@ class TestMoverNoEsCrear(unittest.TestCase):
         self.assertIsNone(r["agent_state"]["ModelParms"].get("PendienteMover"))
         self.assertEqual(r["agent_state"]["ModelParms"].get("PendienteHora"), "10:00")
 
+    def test_ayer_dice_que_ya_ha_pasado(self):
+        # Antes preguntaba «¿A las 9 de la mañana o de la tarde?» para un día que ya pasó.
+        r, _ = turno("recuérdame regar ayer a las 9", llm("REM_CAPTURE", "regar", "27-11-2026", "09:00"))
+        self.assertIn("El 27/11/2026 ya ha pasado.", r["reply"])
+        self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "REM_CAPTURE")
+        # Y después se puede dar un día bueno.
+        r, _ = turno("mañana a las 9 de la mañana", llm("REM_CAPTURE", "regar", "29-11-2026", "09:00"),
+                     r["agent_state"])
+        self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "REM_CONFIRM", r["reply"])
+
+    def test_ayer_y_despues_manana_es_el_dia(self):
+        # Con el LLM real: «Mañana» se tomaba por «de la mañana» y volvía a pedir el día.
+        r, _ = turno("recuérdame regar ayer a las 9", llm("REM_CAPTURE", "regar", "27-11-2026", "09:00"))
+        r, _ = turno("Mañana", llm("REM_CAPTURE", "regar", "29-11-2026", "09:00"), r["agent_state"])
+        self.assertEqual(r["reply"], "¿A las 9 de la mañana o de la tarde?")
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "29-11-2026")
+        r, _ = turno("de la mañana", llm("REM_CAPTURE", "regar", "29-11-2026", "09:00"), r["agent_state"])
+        self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "REM_CONFIRM", r["reply"])
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Hora"], "09:00")
+
     def test_con_numero_sigue_siendo_mover(self):
         r, brain = turno("pasa el 14 a las 6 de la tarde y avísame",
                          llm("REM_CAPTURE", "", hora="18:00"),
