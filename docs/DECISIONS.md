@@ -4,18 +4,93 @@ Decisiones que afectan a todo el equipo (stack, estructura, APIs, formatos de da
 Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva que la sustituya.
 
 <!-- Formato:
-## AAAA-MM-DD — Título
+## AAAA-MM-DD: Título
 - Quién: usuario
 - Decisión: …
 - Por qué: …
 -->
 
-## 2026-11-28 — Dividir pedidos > 27000 kg: contrato y clave `PedidosCreados`
+## 2026-11-28: `docs/plan.html` borrado
+- Quién: luca-snxz (vía Claude)
+- Decisión: se borra `docs/plan.html`, el plan visual del principio (PR #2).
+- Por qué: se quedó en el primer reparto y ya no cuadraba con nada. Lo que vale ahora está en
+  `README.md`, en este archivo y en `docs/tareas/`.
+
+## 2026-11-28: Una duda en la frase frena la creación (PR #22)
+- Quién: luca-snxz (vía Claude), a raíz de la revisión de Eric
+- Decisión: en PedidoPienso, `_usuario_niega` mira la frase entera. Si aparece «no»,
+  «espera», «todavía», «un momento», «aún no»… no se crea el pedido aunque el LLM diga
+  `PP_CREATE`; se vuelve a `PP_CAPTURE` y se pregunta qué cambiar.
+- Por qué: antes solo se miraba la primera palabra y «vale, no, espera» podía crear el pedido.
+  Frenar sin motivo solo cuesta una pregunta más; crear sin querer no tiene arreglo.
+
+## 2026-11-28: `docs/notebooklm/` fuera del repo (PR #21)
+- Quién: RecklessCat55 (Héctor)
+- Decisión: la documentación para NotebookLM que entró con la PR #19 se quita con la #21.
+- Por qué: es material de estudio personal de Héctor y no hace falta en la entrega.
+
+## 2026-11-28: `PedidosCreados` se conserva en todos los mensajes (PR #20)
+- Quién: luca-snxz (vía Claude)
+- Decisión: `validateResponse` copia `PedidosCreados` del estado anterior en cada mensaje,
+  también cuando el usuario hace una consulta o dice «no». El resumen avisa: «Ya está creado
+  el pedido 31». Sustituye el «Límite conocido» de la entrada de dividir pedidos.
+- Por qué: tras un fallo a medias, un «no» antes de reintentar perdía la lista y el trozo que
+  ya existía se creaba otra vez (45000 kg en vez de 30000).
+
+## 2026-11-28: Un «no» al resumen no cierra la conversación (PR #13)
+- Quién: epl1185 (Eric) y luca-snxz
+- Decisión: en los dos agentes, un «no» suelto al resumen pregunta qué hay que cambiar y la
+  conversación sigue en `*_CAPTURE`. Solo «salir», «cancelar», «terminar» o «no, cancela»
+  la cierran con `end_conversation()`.
+- Por qué: quien dice «no» a un resumen casi siempre quiere corregir algo, no irse.
+
+## 2026-11-28: Un día sin mes es la próxima vez que llega ese día (PR #13 y #14)
+- Quién: epl1185 (Eric) en Recordatorios, RecklessCat55 (Héctor) en la fecha de entrega
+- Decisión: «el día 12» dicho el 28/11 es el 12/12. Si el día ya ha pasado este mes, es el del
+  mes siguiente que lo tenga (`fechas.proximo_dia`, `opcionales.fecha_desde_dia`).
+- Por qué: es lo que entiende cualquiera. Con «este mes» la fecha ya habría pasado y habría
+  que rechazarla.
+
+## 2026-11-28: Entrega pedida en fin de semana, al lunes y sin preguntar
+- Quién: RecklessCat55 (Héctor) y luca-snxz
+- Decisión: si el granjero pide la entrega un sábado o un domingo, se pasa al lunes, o al martes
+  si pide a partir de las 13:00 (`opcionales.ajustar_fecha`). No se le pregunta: la fecha sale
+  en el resumen y la puede cambiar antes de confirmar.
+- Por qué: en el reloj cada pregunta de más cansa, y el resumen ya le enseña la fecha.
+
+## 2026-11-28: Cerrar la conversación después de crear
+- Quién: luca-snxz y epl1185
+- Decisión: en los dos agentes, al crear el pedido o el recordatorio se llama a
+  `end_conversation()` (`should_end_conversation_after_create` devuelve `True`). Si Brain falla,
+  no se cierra ni se anuncia nada: el estado vuelve a `*_CONFIRM` y se pregunta si se reintenta.
+- Por qué: así un «sí» repetido nunca crea dos veces lo mismo y el reloj vuelve al selector de
+  agentes.
+
+## 2026-11-28: Comillas rectas en los mensajes del reloj
+- Quién: epl1185 (Eric) y Samuraky (Samuel)
+- Decisión: los textos que van al reloj usan comillas rectas ("regar"), nunca « ». En
+  Recordatorios, `texto_para_reloj()` cambia también las que ponga el LLM.
+- Por qué: `watch_ui.cpp` no tiene esos caracteres y los pinta como `?`.
+
+## 2026-11-28: Claves extra en `ModelParms` para recordar entre mensajes
+- Quién: luca-snxz y epl1185 (anotado por luca-snxz vía Claude)
+- Decisión: además de lo que trae la plantilla, `ModelParms` puede llevar:
+  - PedidoPienso: `PedidoValidado` (el pedido tal como se validó y salió en el resumen; al
+    confirmar se crea ese y no lo que diga el LLM), `Pendiente` (pregunta abierta: candidatos de
+    granja, pienso o silo, o el lote a elegir) y `PedidosCreados` (ver la entrada de dividir).
+  - Recordatorios: `PendienteHora` (hora ambigua que espera «de la mañana» o «de la tarde») y
+    `PendienteCancelar` (recordatorio que espera el sí para cancelarse).
+  - Nunca dentro de `Pedido` ni de `Reminder`, para no romper la estructura de la guía.
+- Por qué: Brain devuelve el `agent_state` tal cual en el siguiente mensaje, así que es el único
+  sitio donde guardar algo entre mensajes. Los registros de `app.py` lo confirman; falta verlo
+  con el reloj en una conversación con resumen.
+
+## 2026-11-28: Dividir pedidos > 27000 kg, contrato y clave `PedidosCreados`
 - Quién: RecklessCat55 (Héctor, vía Claude)
 - Decisión:
   - `validaciones.validar_pedido(pedido, brain_api, dividir=True)` valida el pedido **entero**
     con todas las reglas menos el máximo de 27000 kg (silos y etapas con la suma total), lo
-    divide con `opcionales.dividir_pedido` y comprueba que cada trozo tenga 5000–27000 kg.
+    divide con `opcionales.dividir_pedido` y comprueba que cada trozo tenga 5000-27000 kg.
     Devuelve el contrato de siempre más `pedidos` (lista de trozos). Sin `dividir`, todo igual.
   - El agente usa ese camino solo si el total pasa de 27000. `PedidoValidado` sigue siendo el
     pedido entero; los trozos se recalculan con `dividir_pedido`, que siempre reparte igual.
@@ -28,7 +103,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   `_validar_y_preguntar` y `PedidosCreados` se pierde. Para cubrirlo habría que conservarla
   también en `validateResponse`, que es de Luca.
 
-## 2026-11-28 — Opcionales que quedan: quién los hace
+## 2026-11-28: Quién hace los opcionales que quedan
 - Quién: luca-snxz (vía Claude)
 - Decisión:
   - **Héctor**: opcionales 2 (dividir pedidos > 27000 kg) y 4 (piensos secundarios) de
@@ -42,7 +117,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: las dos tocan las reglas de Samuel; Héctor ya tiene `dividir_pedido` y
   `validar_secundario` en `opcionales.py`.
 
-## 2026-11-28 — Entrega: fork de la plantilla al final ⚠️ ACORDARSE AL ENTREGAR
+## 2026-11-28: Entrega con un fork de la plantilla al final ⚠️ ACORDARSE AL ENTREGAR
 - Quién: equipo (anotado por luca-snxz vía Claude)
 - Decisión: seguimos trabajando en este repo privado. **Al final** se crea un fork público de
   https://github.com/Vallcompanys-IA/reto_vallcompanys, se sube allí todo nuestro trabajo
@@ -51,7 +126,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   de la entrada «Plantilla del reto importada como base».
 - Antes de subir al fork: comprobar que `config.py` no lleva URL ni token de ngrok.
 
-## 2026-11-28 — Reparto por agentes (Opción A de PLAN.md)
+## 2026-11-28: Reparto por agentes (Opción A de PLAN.md)
 - Quién: equipo (anotado por luca-snxz vía Claude)
 - Decisión:
   | Persona | Rama | Bloques | Archivos que son suyos |
@@ -63,7 +138,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Detalle de cada tarea: `docs/tareas/<usuario-github>.md`.
 - Por qué: los 4 estamos en la misma mesa; cada uno tiene archivos propios y no se pisan.
 
-## 2026-11-28 — Servidor del reloj y pruebas sin reloj
+## 2026-11-28: Servidor del reloj y pruebas sin reloj
 - Quién: equipo (anotado por luca-snxz vía Claude)
 - Decisión: **solo Luca** ejecuta `python app.py` con ngrok (es quien tiene el reloj `raton8`).
   Los demás **nunca** ejecutan `python app.py`: al arrancar registra su URL en Brain y le roba
@@ -72,7 +147,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - `config.py` del repo lleva ya `DEVICE_ID = "raton8"`. `PUBLIC_ENDPOINT_URL` se queda con
   el valor de plantilla (solo Luca pone su URL, en local, con `git update-index --skip-worktree config.py`).
 
-## 2026-11-28 — Contrato inicial entre bloques de PedidoPienso (ajustable en la mesa)
+## 2026-11-28: Contrato inicial entre bloques de PedidoPienso (ajustable en la mesa)
 - Quién: luca-snxz vía Claude (propuesta para arrancar; si se cambia, se anota aquí)
 - Matching (Héctor, `PedidoPienso/matching.py`): funciones puras, sin llamar a Brain; el
   agente les pasa las listas ya descargadas. El LLM solo extrae el texto tal cual lo dice
@@ -98,7 +173,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Datos extra entre mensajes (candidatos pendientes, lote elegido…): en claves nuevas dentro
   de `ModelParms` (p. ej. `ModelParms["Pendiente"]`), nunca dentro de `Pedido`.
 
-## 2026-11-28 — Plantilla del reto importada como base
+## 2026-11-28: Plantilla del reto importada como base
 - Quién: luca-snxz (vía Claude)
 - Decisión: se copió el contenido de https://github.com/Vallcompanys-IA/reto_vallcompanys
   (commit `0411a53`) en este repo, sin modificar ningún archivo de la plantilla.
