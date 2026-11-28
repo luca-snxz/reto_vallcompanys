@@ -1,6 +1,8 @@
+import json
 import os
 import sys
 import unittest
+from decimal import Decimal
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -364,6 +366,43 @@ class TestValidarPedido(unittest.TestCase):
         original = pedido(("CC-31", [("6000", "01")]))
         validar_pedido(original, self.brain())
         self.assertEqual(original["Lineas"][0]["LineasPienso"][0], {"Kilos": "6000", "Silo": "01"})
+
+
+DATOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "datos")
+
+
+def cargar_json(*ruta):
+    with open(os.path.join(DATOS, *ruta), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class TestLimitesConDatosReales(unittest.TestCase):
+    """Granjas reales de docs/datos/: los limites deben ser exactos, sin errores de coma flotante."""
+
+    def test_limites_exactos_en_todas_las_granjas_engorde(self):
+        for nombre in sorted(os.listdir(os.path.join(DATOS, "granjas"))):
+            program = cargar_json("granjas", nombre)["programa"]["program"]
+            if program.get("program_type") != "ENGORDE":
+                continue
+            for row in program["rows"]:
+                prevista = Decimal(str(row["Prevista"]))
+                esperado_min = prevista * (100 - Decimal(str(row["DesvioInf"]))) / 100
+                esperado_max = prevista * (100 + Decimal(str(row["Desvio"]))) / 100
+                with self.subTest(granja=nombre, etapa=row["Etapa"]):
+                    minimo, maximo = limites_etapa(row)
+                    self.assertEqual(Decimal(str(minimo)), esperado_min)
+                    self.assertEqual(Decimal(str(maximo)), esperado_max)
+
+    def test_granja_0001_etapa_3_admite_justo_el_maximo(self):
+        rows = cargar_json("granjas", "0001.json")["programa"]["program"]["rows"]
+        piensos = cargar_json("piensos.json")
+        piensos = piensos.get("piensos", piensos) if isinstance(piensos, dict) else piensos
+        self.assertEqual(limites_etapa(rows[2])[1], 30800)
+        self.assertEqual(validar_programa_engorde(pedido(("CC-31", [("30800", "1")])), rows, piensos), [])
+        self.assertEqual(
+            validar_programa_engorde(pedido(("CC-31", [("30801", "1")])), rows, piensos),
+            ["Etapa 3: solo quedan 30800 kg hasta el maximo."],
+        )
 
 
 if __name__ == "__main__":
