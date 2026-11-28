@@ -152,7 +152,7 @@ class DespuesDeCancelarTest(unittest.TestCase):
 
     def test_sin_pendientes(self):
         r, _ = turno("cancela el recordatorio", llm(estado="REM_CANCEL"), None, FakeBrain())
-        self.assertEqual(r["reply"], "No tienes recordatorios pendientes.")
+        self.assertEqual(r["reply"], "[INFO] No tienes recordatorios pendientes.")
         self.assertEqual(estado(r), "REM_WAITING_REQUEST")
 
 

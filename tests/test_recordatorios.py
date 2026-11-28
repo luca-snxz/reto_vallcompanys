@@ -573,7 +573,7 @@ class TestListar(unittest.TestCase):
 
     def test_error_de_brain(self):
         r, _ = self.listar(FakeBrain(falla_lista=True))
-        self.assertEqual(r["reply"], "No puedo consultar los recordatorios ahora.")
+        self.assertEqual(r["reply"], "[ERROR] No puedo consultar los recordatorios ahora.")
         self.assertFalse(r["delete_conversation"])
 
     def test_no_pierde_el_recordatorio_a_medias(self):
@@ -646,17 +646,17 @@ class TestCancelar(unittest.TestCase):
         brain = self.brain(cancel_updated=False)
         r1, _ = self.pedir("cancela el recordatorio 12", "12", brain)
         r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
-        self.assertEqual(r2["reply"], "No he podido cancelarlo. ¿Lo intento otra vez?")
+        self.assertEqual(r2["reply"], "[ERROR] No he podido cancelarlo. ¿Lo intento otra vez?")
 
     def test_excepcion_al_cancelar(self):
         brain = self.brain(falla_cancel=True)
         r1, _ = self.pedir("cancela el recordatorio 12", "12", brain)
         r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
-        self.assertEqual(r2["reply"], "No he podido cancelarlo. ¿Lo intento otra vez?")
+        self.assertEqual(r2["reply"], "[ERROR] No he podido cancelarlo. ¿Lo intento otra vez?")
 
     def test_error_al_consultar(self):
         r, brain = self.pedir("cancela el recordatorio 12", "12", self.brain(falla_lista=True))
-        self.assertEqual(r["reply"], "No puedo consultar los recordatorios ahora.")
+        self.assertEqual(r["reply"], "[ERROR] No puedo consultar los recordatorios ahora.")
         self.assertEqual(brain.cancelados, [])
 
     def test_sin_numero_un_candidato(self):

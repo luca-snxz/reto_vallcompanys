@@ -1,0 +1,568 @@
+<title>Maqueta del reloj raton8</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: el reloj a tamaño real a la izquierda; a la derecha el guion de cada escena y la leyenda de tarjetas. En móvil, uno debajo del otro. */
+:root {
+  --bg: #F3F3EF;
+  --surface: #FFFFFF;
+  --fg: #1C1D1A;
+  --muted: #5E625A;
+  --line: #DADBD4;
+  --accent: #8A6A00;
+  --accent-fill: #FFD400;
+  --device: #2A2C29;
+  --device-edge: #171816;
+  --font-display: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161714; --surface: #20221E; --fg: #EDEDE6; --muted: #A4A79D; --line: #3A3C36;
+    --accent: #FFD400; --accent-fill: #FFD400; --device: #3A3D38; --device-edge: #0E0F0D;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161714; --surface: #20221E; --fg: #EDEDE6; --muted: #A4A79D; --line: #3A3C36;
+  --accent: #FFD400; --accent-fill: #FFD400; --device: #3A3D38; --device-edge: #0E0F0D;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 28px; }
+header h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(1.7rem, 3.4vw, 2.4rem); line-height: 1.1; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+header p { margin: 8px 0 0; color: var(--muted); max-width: 68ch; }
+
+.main { display: grid; grid-template-columns: minmax(0, 530px) minmax(0, 1fr); gap: 32px; align-items: start; }
+@media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr); } }
+
+/* Reloj */
+.device-col { display: grid; gap: 14px; justify-items: center; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); padding-right: 64px; }
+@media (max-width: 520px) { .device-col { padding-right: 14px; } }
+@media (max-width: 900px) { .device-col { position: static; } }
+.device { position: relative; width: min(100%, 452px); padding: 21px 26px 21px 21px; background: var(--device); border-radius: 64px; box-shadow: 0 0 0 3px var(--device-edge), 0 18px 40px rgba(0,0,0,.18); }
+.device canvas { display: block; width: 100%; height: auto; aspect-ratio: 410 / 502; border-radius: 44px; background: #fff; }
+.hw { position: absolute; right: -14px; width: 18px; border: 0; border-radius: 0 7px 7px 0; background: var(--device-edge); cursor: pointer; padding: 0; }
+.hw:hover, .hw:focus-visible { background: #000; outline: none; }
+.hw:focus-visible { box-shadow: 0 0 0 3px var(--accent-fill); }
+.hw:active { right: -10px; }
+.hw.boot { top: 20%; height: 64px; }
+.hw.pwr { top: 58%; height: 64px; }
+.hw-label { position: absolute; right: -66px; font: 600 12px/1.2 var(--font-mono); color: var(--muted); letter-spacing: .06em; pointer-events: none; }
+.hw-label.boot { top: calc(20% + 24px); }
+.hw-label.pwr { top: calc(58% + 24px); }
+@media (max-width: 520px) { .hw-label { display: none; } }
+
+.speaker { width: min(100%, 452px); min-height: 52px; display: flex; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+.speaker .tag { font: 600 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; }
+.speaker .said { min-width: 0; }
+.speaker.off .said { color: var(--muted); }
+
+.btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+button.act { font: 600 14px/1 var(--font-body); border-radius: 10px; padding: 11px 16px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; min-height: 44px; }
+button.act.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #1C1D1A; }
+button.act:hover { border-color: var(--fg); }
+button.act:focus-visible, .scene:focus-visible { outline: 3px solid var(--accent-fill); outline-offset: 2px; }
+button.act:disabled { opacity: .45; cursor: default; }
+.hint { font-size: 13px; color: var(--muted); text-align: center; max-width: 452px; margin: 0; }
+label.voice { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+
+/* Guion */
+.side { display: grid; gap: 22px; min-width: 0; }
+.scenes { display: flex; flex-wrap: wrap; gap: 8px; }
+.scene { font: 600 14px/1 var(--font-body); border: 1px solid var(--line); background: transparent; color: var(--fg); border-radius: 999px; padding: 10px 14px; cursor: pointer; min-height: 40px; }
+.scene[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+h2 { font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; margin: 0 0 4px; }
+.lead { margin: 0; color: var(--muted); max-width: 68ch; }
+ol.script { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: turno; }
+ol.script li { counter-increment: turno; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 12px 48px; position: relative; display: grid; gap: 6px; }
+ol.script li::before { content: counter(turno); position: absolute; left: 14px; top: 12px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--muted); color: var(--muted); font: 600 12px/19px var(--font-mono); text-align: center; }
+ol.script li.done::before { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+ol.script li.next { border-color: var(--fg); }
+.row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.k { font: 600 11px/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.v { min-width: 0; overflow-wrap: anywhere; }
+.v.dice { font-weight: 600; }
+.v.mono { font-family: var(--font-mono); font-size: 13px; white-space: pre-line; }
+.chip { display: inline-block; font: 600 11px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 7px; border-radius: 6px; margin-right: 6px; vertical-align: 1px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tablebox { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 11px/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+.band { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--font-mono); padding: 6px 8px; border-radius: 6px; white-space: nowrap; }
+ul.changes { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+code { font-family: var(--font-mono); font-size: .9em; }
+.foot { font-size: 13px; color: var(--muted); margin: 0; max-width: 80ch; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Maqueta del reloj raton8</h1>
+    <p>La pantalla se dibuja con las mismas medidas, colores y cortes de línea que <code>watch_ui.cpp</code>. Los textos los ha generado el código real de los agentes con los datos de prueba de <code>docs/datos/</code>. Pulsa los botones del lateral del reloj o usa «Siguiente turno».</p>
+  </header>
+
+  <div class="main">
+    <div class="device-col">
+      <div class="device">
+        <canvas id="screen" width="410" height="502" role="img" aria-label="Pantalla del reloj"></canvas>
+        <button class="hw boot" id="boot" aria-label="Botón BOOT (arriba): hablar y enviar"></button>
+        <button class="hw pwr" id="pwr" aria-label="Botón PWR (abajo): cancelar, callar o cerrar el aviso"></button>
+        <span class="hw-label boot">▲ BOOT</span>
+        <span class="hw-label pwr">▼ PWR</span>
+      </div>
+      <div class="speaker off" id="speaker" aria-live="polite"><span class="tag">Voz</span><span class="said" id="said">El reloj está esperando.</span></div>
+      <div class="btns">
+        <button class="act primary" id="next">Siguiente turno</button>
+        <button class="act" id="ring" hidden>Hacer sonar el aviso</button>
+        <button class="act" id="reset">Empezar de nuevo</button>
+      </div>
+      <label class="voice"><input type="checkbox" id="tts"> Leer la voz en alto (si el navegador lo permite)</label>
+      <p class="hint" id="hint"></p>
+    </div>
+
+    <div class="side">
+      <div>
+        <h2>Escenas</h2>
+        <div class="scenes" id="scenes" role="group" aria-label="Escenas"></div>
+      </div>
+      <div>
+        <h2 id="scene-title"></h2>
+        <p class="lead" id="scene-lead"></p>
+      </div>
+      <ol class="script" id="script"></ol>
+
+      <div>
+        <h2>Las cinco tarjetas</h2>
+        <p class="lead">El agente empieza <code>reply</code> con una etiqueta. El reloj la quita y pinta la banda. La voz nunca la lleva.</p>
+      </div>
+      <div class="tablebox">
+        <table>
+          <thead><tr><th>Etiqueta</th><th>Banda en el reloj</th><th>Cuándo sale</th></tr></thead>
+          <tbody id="legend"></tbody>
+        </table>
+      </div>
+
+      <div>
+        <h2>Qué cambia en el código</h2>
+        <ul class="changes">
+          <li><code>PedidoPienso/tarjetas.py</code>: pone y quita la etiqueta. La usan los dos agentes.</li>
+          <li>Los agentes eligen la tarjeta en cada mensaje. No se guarda en el estado: el LLM no la ve.</li>
+          <li>Lotes con fecha de entrada, «¿qué llevo?» repite el resumen y se entiende «d'acord», «endavant», «sortir».</li>
+          <li>Recordatorios: el día de la semana va escrito en pantalla y en la voz.</li>
+          <li><code>watch_ui.cpp</code>: tarjetas a todo el ancho, kilos con punto de miles y «Pulsa y suelta BOOT».</li>
+        </ul>
+      </div>
+      <p class="foot">Sin etiqueta, o con una que el reloj no conoce, se ve la burbuja de siempre. Las cifras con fondo amarillo son el marcador que ya tenía el firmware para comprobarlas de un vistazo.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+// Textos reales: salida de los agentes con el Brain falso de los tests (docs/datos).
+const ESCENAS = {
+  pedido: {
+    nombre: "Pedido", titulo: "Pedido de pienso en tres turnos",
+    lead: "Al reconocer la granja dice qué toca. Después enseña el borrador y solo crea con un «sí». «¿Qué llevo?» repite el borrador sin cambiar nada.",
+    pasos: [
+      {dice: "Quiero pedir pienso para Los Almendros", reply: "[INFO] Los Almendros: etapa 2, pienso CC-21, pendiente 2900 kg. ¿Qué pienso quieres?", voz: "¿Qué pienso quieres?"},
+      {dice: "Seis mil de CC-31 al silo uno y cuatro mil al dos", reply: "[CONFIRMA] Granja 0001 Los Almendros, lote 03, entrega 30/11. CC-31: 6000 kg silo 1, 4000 kg silo 2. Total 10000 kg. ¿Confirmo?", voz: "Pedido de 10000 kilos para Los Almendros. ¿Lo confirmo?"},
+      {dice: "¿Qué llevo?", reply: "[CONFIRMA] Granja 0001 Los Almendros, lote 03, entrega 30/11. CC-31: 6000 kg silo 1, 4000 kg silo 2. Total 10000 kg. ¿Confirmo?", voz: "Pedido de 10000 kilos para Los Almendros. ¿Lo confirmo?"},
+      {dice: "Sí", reply: "[OK] Pedido 101 creado. 10000 kg", voz: "Pedido 101 creado.", cierra: true},
+    ],
+  },
+  nocabe: {
+    nombre: "No cabe", titulo: "Más kilos de los que caben en el silo",
+    lead: "El rechazo dice el motivo y la cifra, y sigue en captura. Al corregir, se revalida y vuelve el borrador.",
+    pasos: [
+      {dice: "Doce mil de CC-31 al silo dos", reply: "[ERROR] Silo 2: 12000 kg superan su capacidad de 9000 kg. ¿Qué cambio?", voz: "Silo 2: 12000 kg superan su capacidad de 9000 kg. ¿Qué cambio?"},
+      {dice: "Pues nueve mil al dos y tres mil al uno", reply: "[CONFIRMA] Granja 0001 Los Almendros, lote 03, entrega 30/11. CC-31: 9000 kg silo 2, 3000 kg silo 1. Total 12000 kg. ¿Confirmo?", voz: "Pedido de 12000 kilos para Los Almendros. ¿Lo confirmo?"},
+    ],
+  },
+  lotes: {
+    nombre: "Dos lotes", titulo: "La granja tiene dos lotes activos",
+    lead: "Nunca elige por el granjero. Cada lote sale con la fecha en que entraron los animales: vale «el 03», «el segundo» o «el de junio».",
+    pasos: [
+      {dice: "Ocho mil de CC-31 al silo dos de El Robledal", reply: "[ELIGE] ¿Qué lote? 02 (entró 12/09/2025) o 03 (entró 18/06/2026)", voz: "¿Qué lote: el 02, de septiembre o el 03, de junio?"},
+      {dice: "El segundo", reply: "[CONFIRMA] Granja 0002 El Robledal, lote 03, entrega 30/11. CC-31: 8000 kg silo 2. Total 8000 kg. ¿Confirmo?", voz: "Pedido de 8000 kilos para El Robledal. ¿Lo confirmo?"},
+    ],
+  },
+  aviso: {
+    nombre: "Aviso", titulo: "Recordatorio y aviso que suena",
+    lead: "El resumen lleva el día de la semana escrito. Cuando llega la hora, el aviso tapa la pantalla hasta pulsar PWR.",
+    pasos: [
+      {dice: "Avísame mañana a las siete de la mañana de vacunar el lote dos", reply: "[CONFIRMA] \"vacunar el lote dos\"\ndom 29/11/2026 a las 07:00, tono1.\n¿Lo creo?", voz: "vacunar el lote dos, el domingo 29 de noviembre a las 07:00. ¿Lo creo?"},
+      {dice: "Vale", reply: "[OK] Recordatorio creado.\n\"vacunar el lote dos\"\ndom 29/11/2026 a las 07:00, tono1.", voz: "Recordatorio creado.", cierra: true, alarma: {hora: "07:00", fecha: "29-11-2026", texto: "vacunar el lote dos"}},
+    ],
+  },
+  salir: {
+    nombre: "Salir en catalán", titulo: "Salir a mitad, en catalán",
+    lead: "En Ponent la mitad de la gente habla catalán. «Deixa-ho» cierra la conversación sin pedir nada.",
+    pasos: [
+      {dice: "Pinso per la granja 1", reply: "[INFO] Los Almendros: etapa 2, pienso CC-21, pendiente 2900 kg. ¿Qué pienso quieres?", voz: "¿Qué pienso quieres?"},
+      {dice: "Deixa-ho", reply: "[OK] Pedido cancelado. No se ha pedido nada.", voz: "Cancelado. No he pedido nada.", cierra: true},
+    ],
+  },
+};
+
+// ---- Constantes del firmware (watch_app.cpp y watch_ui.cpp) ----
+const W = 410, H = 502;
+const CHAT_TEXT_SIZE = 3, CHAT_LINE_HEIGHT = 28, CHAT_BUBBLE_MAX_CHARS = 18;
+const CHAT_AREA_TOP = 56, CHAT_AREA_BOTTOM_MARGIN = 70, CHAT_BUBBLE_SIDE_MARGIN = 14;
+const CHAT_BUBBLE_TEXT_PADDING_X = 14, CHAT_BUBBLE_PADDING_Y = 22, TEXT_TOP = 14, GAP = 10;
+const MAX_W = Math.floor(W * 90 / 100), MIN_W = 120, BAND = 42, BORDER = 3;
+const rgb = (r, g, b) => `rgb(${r},${g},${b})`;
+const C = {
+  bg: rgb(255,255,255), ink: rgb(17,17,17), muted: rgb(95,99,104), divider: rgb(221,221,221),
+  user: rgb(230,232,235), reply: rgb(212,239,221), mark: rgb(255,216,74),
+  green: rgb(23,138,76), red: rgb(211,47,47), amber: rgb(217,130,0), blue: rgb(11,127,176), reminder: rgb(185,131,0),
+  yellow: rgb(255,212,0),
+};
+const TINT = { green: rgb(227,245,234), red: rgb(253,227,227), amber: rgb(255,240,212), blue: rgb(224,241,249), reminder: rgb(255,243,207) };
+const CARDS = {
+  INFO:     {label: "INFO",     accent: C.blue,   tint: rgb(224,241,249), ink: C.bg,  glyph: "i", cuando: "Qué toca al reconocer la granja; consultas de silos, programa y piensos; lista de avisos."},
+  ELIGE:    {label: "ELIGE",    accent: C.yellow, tint: rgb(255,247,214), ink: C.ink, glyph: "?", cuando: "Varias granjas, piensos o lotes posibles; qué aviso cancelar."},
+  CONFIRMA: {label: "BORRADOR", accent: C.yellow, tint: rgb(255,247,214), ink: C.ink, glyph: "?", cuando: "Resumen antes de crear: aún no se ha pedido nada."},
+  OK:       {label: "HECHO",    accent: C.green,  tint: rgb(227,245,234), ink: C.bg,  glyph: "ok", cuando: "Pedido o aviso creado, cancelado o salida sin pedir nada."},
+  ERROR:    {label: "REVISA",   accent: C.red,    tint: rgb(253,227,227), ink: C.bg,  glyph: "x", cuando: "Rechazo con motivo y cifra, o Brain no responde. Nunca crea."},
+};
+
+const cv = document.getElementById("screen");
+const ctx = cv.getContext("2d");
+
+// Letra nativa: 6 px de avance y 7 de alto por cada punto de tamaño.
+function text(str, x, y, size, color) {
+  ctx.fillStyle = color;
+  ctx.font = `600 ${10 * size}px "IBM Plex Mono", monospace`;
+  ctx.textBaseline = "alphabetic";
+  const chars = Array.from(str);
+  chars.forEach((ch, i) => ctx.fillText(ch, x + i * 6 * size, y + 7 * size));
+}
+function centered(str, y, size, color) {
+  const w = Array.from(str).length * 6 * size;
+  text(str, Math.max(0, (W - w) / 2), y, size, color);
+}
+function rrect(x, y, w, h, r, color) {
+  if (w <= 0 || h <= 0) return;
+  ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); ctx.fill();
+}
+function bordered(x, y, w, h, r, fill, border) { rrect(x, y, w, h, r, border); rrect(x + 2, y + 2, w - 4, h - 4, Math.max(0, r - 2), fill); }
+function circle(cx, cy, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
+
+function mic(cx, cy, pct, color, back) {
+  const s = v => v * pct / 100;
+  rrect(cx - s(19), cy - s(12), s(38), s(32), s(19), color);
+  rrect(cx - s(15), cy - s(12), s(30), s(28), s(15), back);
+  ctx.fillStyle = back; ctx.fillRect(cx - s(19), cy - s(14), s(38), s(16));
+  rrect(cx - s(11), cy - s(30), s(22), s(40), s(11), color);
+  ctx.fillStyle = color; ctx.fillRect(cx - s(2), cy + s(19), s(4), s(10));
+  rrect(cx - s(12), cy + s(28), s(24), s(4), s(2), color);
+}
+
+// ---- Texto como lo corta el firmware (splitTextIntoLines) ----
+function splitLines(msg, max) {
+  const lines = [];
+  for (const para of msg.split("\n")) {
+    let cur = "";
+    for (let word of para.split(" ").filter(Boolean)) {
+      while (Array.from(word).length > max) {
+        if (cur) { lines.push(cur); cur = ""; }
+        lines.push(Array.from(word).slice(0, max).join(""));
+        word = Array.from(word).slice(max).join("");
+      }
+      const cand = cur ? cur + " " + word : word;
+      if (Array.from(cand).length > max) { lines.push(cur); cur = word; } else { cur = cand; }
+    }
+    if (cur) lines.push(cur);
+  }
+  return lines;
+}
+// withThousandsDots: solo cifras de 4 o más seguidas de «kg».
+function thousands(t) {
+  return t.replace(/(^|[^\d.,])(\d{4,})(?=\s*kg)/gi, (m, pre, d) => pre + d.replace(/\B(?=(\d{3})+(?!\d))/g, "."));
+}
+function parse(msg) {
+  const m = msg.match(/^\s*\[(INFO|ELIGE|CONFIRMA|OK|ERROR)\]\s*/);
+  if (!m) return {kind: null, body: msg};
+  return {kind: m[1], body: msg.slice(m[0].length)};
+}
+function display(m) {
+  if (m.fromUser) return {kind: null, body: m.text};
+  const p = parse(m.text);
+  return {kind: p.kind, body: thousands(p.body)};
+}
+function heightOf(m) {
+  const d = display(m);
+  const n = splitLines(d.body, CHAT_BUBBLE_MAX_CHARS).length;
+  return (d.kind ? BAND : 0) + n * CHAT_LINE_HEIGHT + CHAT_BUBBLE_PADDING_Y;
+}
+
+// printChatLine con el marcador amarillo de cifras.
+function chatLine(line, x, y, highlight) {
+  const cw = 6 * CHAT_TEXT_SIZE, gh = 8 * CHAT_TEXT_SIZE;
+  if (highlight) {
+    const chars = Array.from(line);
+    for (let i = 0; i < chars.length;) {
+      if (/\d/.test(chars[i])) {
+        let e = i + 1;
+        while (e < chars.length) {
+          if (/\d/.test(chars[e])) { e++; continue; }
+          if ("/:.,".includes(chars[e]) && e + 1 < chars.length && /\d/.test(chars[e + 1])) { e += 2; continue; }
+          break;
+        }
+        ctx.fillStyle = C.mark; ctx.fillRect(x + i * cw - 3, y - 3, (e - i) * cw + 3, gh + 3);
+        i = e;
+      } else i++;
+    }
+  }
+  text(line, x, y, CHAT_TEXT_SIZE, C.ink);
+}
+
+function cardIcon(kind, cx, cy, ring, glyph) {
+  circle(cx, cy, 13, ring);
+  ctx.strokeStyle = glyph; ctx.fillStyle = glyph; ctx.lineWidth = 5; ctx.lineCap = "butt";
+  const g = CARDS[kind].glyph;
+  if (g === "i") { ctx.fillRect(cx - 2, cy - 2, 5, 10); ctx.fillRect(cx - 2, cy - 8, 5, 4); }
+  else if (g === "ok") { ctx.beginPath(); ctx.moveTo(cx - 7, cy); ctx.lineTo(cx - 2, cy + 5); ctx.lineTo(cx + 7, cy - 5); ctx.stroke(); }
+  else if (g === "x") { ctx.beginPath(); ctx.moveTo(cx - 6, cy - 6); ctx.lineTo(cx + 6, cy + 6); ctx.moveTo(cx + 6, cy - 6); ctx.lineTo(cx - 6, cy + 6); ctx.stroke(); }
+  else text("?", cx - 8, cy - 10, 3, glyph);
+}
+
+function drawChat() {
+  const top = CHAT_AREA_TOP, bottom = H - CHAT_AREA_BOTTOM_MARGIN;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, bottom - top); ctx.clip();
+  let cursor = bottom + S.scroll;
+  for (let i = S.history.length - 1; i >= 0; i--) {
+    const m = S.history[i], d = display(m);
+    const lines = splitLines(d.body, CHAT_BUBBLE_MAX_CHARS);
+    const h = heightOf(m), y = cursor - h;
+    if (cursor < top) break;
+    if (d.kind) {
+      const k = CARDS[d.kind], x = CHAT_BUBBLE_SIDE_MARGIN, w = MAX_W;
+      rrect(x, y, w, h, 8, k.accent);
+      rrect(x + BORDER, y + BAND, w - BORDER * 2, h - BAND - BORDER, 5, k.tint);
+      cardIcon(d.kind, x + 26, y + BAND / 2, k.ink, k.accent);
+      text(k.label, x + 50, y + BAND / 2 - 11, 3, k.ink);
+      lines.forEach((l, j) => chatLine(l, x + CHAT_BUBBLE_TEXT_PADDING_X, y + BAND + TEXT_TOP + j * CHAT_LINE_HEIGHT, true));
+    } else {
+      const longest = Math.max(...lines.map(l => Array.from(l).length));
+      const w = Math.min(MAX_W, Math.max(MIN_W, longest * 18 + CHAT_BUBBLE_TEXT_PADDING_X * 2));
+      const x = m.fromUser ? W - CHAT_BUBBLE_SIDE_MARGIN - w : CHAT_BUBBLE_SIDE_MARGIN;
+      rrect(x, y, w, h, 2, m.fromUser ? C.user : C.reply);
+      lines.forEach((l, j) => chatLine(l, x + CHAT_BUBBLE_TEXT_PADDING_X, y + TEXT_TOP + j * CHAT_LINE_HEIGHT, !m.fromUser));
+    }
+    cursor = y - GAP;
+  }
+  ctx.restore();
+  // Barra de scroll (drawChatScrollIndicator)
+  const total = S.history.reduce((a, m, i) => a + heightOf(m) + (i ? GAP : 0), 0), vis = bottom - top;
+  if (S.scroll > 0 && total > vis) {
+    const maxOff = total - vis, trackTop = top + 6, trackH = vis - 12;
+    const thumbH = Math.max(36, trackH * vis / total);
+    const thumbY = trackTop + (trackH - thumbH) - (trackH - thumbH) * S.scroll / maxOff;
+    rrect(W - 8, thumbY, 5, thumbH, 2, rgb(170,174,178));
+  }
+}
+
+function header() {
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, CHAT_AREA_TOP);
+  ctx.fillStyle = C.divider; ctx.fillRect(0, CHAT_AREA_TOP - 1, W, 1);
+  const clock = "07:15", bat = "82%";
+  const group = clock.length * 18 + 18 + 26 + 3 + 6 + bat.length * 12;
+  let x = (W - group) / 2;
+  text(clock, x, 18, 3, C.ink); x += clock.length * 18 + 18;
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, 22, 24, 12, 3); ctx.stroke();
+  ctx.fillStyle = C.ink; ctx.fillRect(x + 26, 25, 3, 6);
+  ctx.fillStyle = C.green; ctx.fillRect(x + 3, 24, Math.round(20 * 0.82), 8);
+  x += 26 + 3 + 6;
+  text(bat, x, 21, 2, C.green);
+}
+
+const BAR = {
+  ready: ["green", "Pulsa y suelta BOOT"], recording: ["red", "Grabando"], thinking: ["amber", "Pensando..."],
+  speaking: ["blue", "Hablando..."], reminder: ["reminder", "PWR cierra el aviso"],
+};
+function statusBar() {
+  ctx.fillStyle = C.bg; ctx.fillRect(0, H - CHAT_AREA_BOTTOM_MARGIN, W, CHAT_AREA_BOTTOM_MARGIN);
+  const [col, label] = BAR[S.mode];
+  const accent = C[col], tint = TINT[col];
+  const bx = 20, bw = W - 40, bh = 46, by = H - CHAT_AREA_BOTTOM_MARGIN + 8;
+  bordered(bx, by, bw, bh, 12, tint, accent);
+  const ix = bx + 30, iy = by + bh / 2;
+  circle(ix, iy, 15, accent);
+  if (S.mode === "recording") circle(ix, iy, 7, C.bg);
+  else if (S.mode === "thinking") { circle(ix - 7, iy, 3, C.bg); circle(ix, iy, 3, C.bg); circle(ix + 7, iy, 3, C.bg); }
+  else if (S.mode === "speaking") { ctx.fillStyle = C.bg; ctx.fillRect(ix - 8, iy - 5, 6, 10); ctx.beginPath(); ctx.moveTo(ix - 2, iy - 5); ctx.lineTo(ix + 6, iy - 11); ctx.lineTo(ix + 6, iy + 11); ctx.lineTo(ix - 2, iy + 5); ctx.fill(); }
+  else if (S.mode === "reminder") { circle(ix, iy - 1, 7, C.bg); ctx.fillStyle = C.bg; ctx.fillRect(ix - 7, iy - 1, 14, 6); rrect(ix - 9, iy + 4, 18, 3, 1, C.bg); }
+  else { rrect(ix - 4, iy - 7, 8, 12, 4, C.bg); ctx.fillStyle = C.bg; ctx.fillRect(ix - 1, iy + 5, 2, 3); ctx.fillRect(ix - 5, iy + 7, 10, 2); }
+  text(label, bx + 56, by + 16, 2, C.ink);
+}
+
+function welcome() {
+  const cx = W / 2;
+  circle(cx, 150, 58, C.green); mic(cx, 152, 100, C.bg, C.green);
+  centered("Pide pienso", 244, 3, C.ink); centered("o un aviso", 278, 3, C.ink);
+  centered("Pulsa BOOT y suelta", 326, 2, C.green); centered("para hablar", 348, 2, C.green);
+  centered("Mantener: volumen", 378, 2, C.muted);
+}
+function recording() {
+  const cx = W / 2;
+  circle(cx, 160, 86, TINT.red); circle(cx, 160, 64 + (S.pulse ? 4 : 0), C.red); mic(cx, 162, 100, C.bg, C.red);
+  centered("Te escucho", 268, 4, C.ink); centered("BOOT: enviar", 322, 3, C.green); centered("PWR: cancelar", 358, 3, C.red);
+}
+function thinking() {
+  const cx = W / 2;
+  circle(cx, 160, 64, rgb(240,160,0));
+  [-24, 0, 24].forEach(d => circle(cx + d, 160, 8, C.bg));
+  centered("Pensando...", 268, 4, C.ink); centered("Un momento", 322, 2, C.muted);
+}
+function reminderOverlay() {
+  const a = S.alarm, px = 16, py = CHAT_AREA_TOP + 8, pw = W - 32, ph = (H - CHAT_AREA_BOTTOM_MARGIN) - 6 - py, cx = W / 2;
+  bordered(px, py, pw, ph, 14, TINT.reminder, C.reminder);
+  const by = py + 40;
+  circle(cx, by - 4, 16, C.reminder); ctx.fillStyle = C.reminder; ctx.fillRect(cx - 16, by - 4, 32, 16);
+  rrect(cx - 22, by + 10, 44, 6, 3, C.reminder); circle(cx, by + 21, 5, C.reminder); circle(cx, by - 21, 3, C.reminder);
+  centered("RECORDATORIO", py + 74, 2, rgb(138,98,0));
+  centered(a.hora, py + 100, 6, C.ink); centered(a.fecha, py + 158, 2, C.muted);
+  ctx.fillStyle = rgb(230,211,154); ctx.fillRect(px + 24, py + 186, pw - 48, 1);
+  splitLines(a.texto, 18).slice(0, 3).forEach((l, i) => centered(l, py + 202 + i * 30, 3, C.ink));
+  rrect(cx - 145, py + 294, 290, 50, 12, rgb(240,180,0));
+  centered("PWR: cerrar", py + 309, 3, C.ink);
+}
+
+function render() {
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  if (S.mode === "recording") recording();
+  else if (S.mode === "thinking") thinking();
+  else if (S.history.length === 0) welcome();
+  else drawChat();
+  header(); statusBar();
+  if (S.mode === "reminder") reminderOverlay();
+}
+
+// ---- Estado y botones ----
+const S = { scene: "pedido", step: 0, history: [], mode: "ready", scroll: 0, alarm: null, pulse: false, timers: [] };
+const $ = id => document.getElementById(id);
+
+function clearTimers() { S.timers.forEach(clearTimeout); S.timers = []; clearInterval(S.pulseTimer); }
+function later(ms, fn) { S.timers.push(setTimeout(fn, ms)); }
+function say(t, on) {
+  $("said").textContent = t; $("speaker").classList.toggle("off", !on);
+  if (on && $("tts").checked && "speechSynthesis" in window) {
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "es-ES"; speechSynthesis.speak(u); } catch (e) {}
+  }
+}
+function pasos() { return ESCENAS[S.scene].pasos; }
+
+function boot() {
+  if (S.mode === "ready") {
+    if (S.step >= pasos().length) { $("hint").textContent = "Esta escena ha terminado. Elige otra o empieza de nuevo."; return; }
+    S.mode = "recording"; S.scroll = 0;
+    say(`Grabando: «${pasos()[S.step].dice}»`, false);
+    S.pulseTimer = setInterval(() => { S.pulse = !S.pulse; render(); }, 450);
+  } else if (S.mode === "recording") {
+    clearInterval(S.pulseTimer); S.pulse = false;
+    S.mode = "thinking"; say("Enviando el audio…", false);
+    later(900, answer);
+  } else if (S.mode === "speaking") {
+    // El firmware ignora BOOT mientras habla: no hace nada.
+  }
+  update();
+}
+function answer() {
+  const p = pasos()[S.step];
+  S.history.push({text: p.dice, fromUser: true});
+  S.history.push({text: p.reply, fromUser: false});
+  S.step++; S.mode = "speaking"; say(p.voz, true);
+  if (p.alarma) S.alarm = p.alarma;
+  later(Math.min(3500, 900 + p.voz.length * 45), () => { S.mode = "ready"; say(p.cierra ? "Conversación cerrada por el agente." : "El reloj está esperando.", false); update(); });
+  update();
+}
+function pwr() {
+  if (S.mode === "recording") { clearTimers(); S.mode = "ready"; say("Cancelado: no se ha enviado nada.", false); }
+  else if (S.mode === "speaking") { clearTimers(); try { speechSynthesis.cancel(); } catch (e) {} S.mode = "ready"; say("Voz parada. El texto se queda.", false); }
+  else if (S.mode === "reminder") { S.mode = "ready"; say("Aviso cerrado.", false); }
+  update();
+}
+function nextTurn() {
+  if (S.mode !== "ready") return;
+  boot();
+  if (S.mode === "recording") later(1100, boot);
+}
+function ring() { if (!S.alarm) return; clearTimers(); S.mode = "reminder"; say("Suena tono1 en bucle hasta pulsar PWR.", true); update(); }
+function selectScene(key) {
+  clearTimers(); try { speechSynthesis.cancel(); } catch (e) {}
+  Object.assign(S, { scene: key, step: 0, history: [], mode: "ready", scroll: 0, alarm: null });
+  say("El reloj está esperando.", false); update();
+}
+
+function update() {
+  render();
+  const e = ESCENAS[S.scene];
+  $("scene-title").textContent = e.titulo; $("scene-lead").textContent = e.lead;
+  document.querySelectorAll(".scene").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.key === S.scene)));
+  $("script").innerHTML = "";
+  e.pasos.forEach((p, i) => {
+    const li = document.createElement("li");
+    if (i < S.step) li.className = "done"; else if (i === S.step) li.className = "next";
+    const {kind, body} = parse(p.reply);
+    const chip = kind ? `<span class="chip" style="background:${CARDS[kind].accent};color:${CARDS[kind].ink}">[${kind}]</span>` : "";
+    li.innerHTML = `<div class="row"><span class="k">Dice</span><span class="v dice"></span></div>
+      <div class="row"><span class="k">Pantalla</span><span class="v mono">${chip}<span class="body"></span></span></div>
+      <div class="row"><span class="k">Voz</span><span class="v voz"></span></div>`;
+    li.querySelector(".dice").textContent = `«${p.dice}»`;
+    li.querySelector(".body").textContent = body;
+    li.querySelector(".voz").textContent = p.voz;
+    $("script").appendChild(li);
+  });
+  const done = S.step >= e.pasos.length;
+  $("next").disabled = S.mode !== "ready" || done;
+  $("ring").hidden = !S.alarm;
+  $("hint").textContent = S.mode === "recording" ? "Grabando. BOOT envía, PWR cancela."
+    : S.mode === "reminder" ? "El aviso tapa la pantalla. PWR lo cierra."
+    : done ? "Escena terminada. Arrastra la rueda sobre la pantalla para ver el chat entero."
+    : "BOOT (arriba) para hablar. Mantenerlo sube el volumen y no graba.";
+}
+
+// Escenas y leyenda
+Object.entries(ESCENAS).forEach(([key, e]) => {
+  const b = document.createElement("button");
+  b.className = "scene"; b.type = "button"; b.dataset.key = key; b.textContent = e.nombre;
+  b.addEventListener("click", () => selectScene(key));
+  $("scenes").appendChild(b);
+});
+Object.entries(CARDS).forEach(([tag, k]) => {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><code>[${tag}]</code></td><td><span class="band" style="background:${k.accent};color:${k.ink}">${k.label}</span></td><td></td>`;
+  tr.lastChild.textContent = k.cuando;
+  $("legend").appendChild(tr);
+});
+
+$("boot").addEventListener("click", boot);
+$("pwr").addEventListener("click", pwr);
+$("next").addEventListener("click", nextTurn);
+$("ring").addEventListener("click", ring);
+$("reset").addEventListener("click", () => selectScene(S.scene));
+cv.addEventListener("wheel", ev => {
+  if (S.mode !== "ready" && S.mode !== "speaking") return;
+  const vis = H - CHAT_AREA_BOTTOM_MARGIN - CHAT_AREA_TOP;
+  const total = S.history.reduce((a, m, i) => a + heightOf(m) + (i ? GAP : 0), 0);
+  S.scroll = Math.max(0, Math.min(Math.max(0, total - vis), S.scroll - ev.deltaY / 2));
+  ev.preventDefault(); render();
+}, {passive: false});
+
+document.fonts.load('600 30px "IBM Plex Mono"').catch(() => {}).finally(update);
+update();
+</script>
