@@ -23,6 +23,12 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   `python tools/telegram_setup.py TU_TOKEN`.
 - Por qué Telegram y no WhatsApp: VallChat es de Vall Companys y no tiene API para nosotros;
   la API de WhatsApp Business pide cuenta de empresa y número verificado.
+- Formato: sin emojis ni códigos internos. Aviso al empezar cada conversación; lo que dice el
+  granjero sale como «Tú» y la respuesta como «Asistente», enlazada a ese mensaje (un bot
+  no puede escribir en nombre de la persona). Debajo, el paso en palabras («Esperando que
+  confirmes el pedido») y una ficha del pedido o del recordatorio solo cuando sus datos
+  cambian. Solo suena el móvil al crear algo. Si Telegram pide esperar (429) se reintenta, y
+  si no entiende el HTML se manda en texto plano.
 
 ## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
 - Quién: luca-snxz (Luca, vía Claude)

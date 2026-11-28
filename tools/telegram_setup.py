@@ -86,7 +86,8 @@ def main():
         print(f"Guardado en {RUTA_ENV.name} (no va a git).")
 
     ht.enviar(
-        "✅ Historial del reloj conectado. Aquí llegará cada mensaje que pase por app.py.",
+        "<b>Historial del reloj conectado.</b>\nAquí llegará cada conversación del reloj: "
+        "lo que dices tú y lo que contesta el asistente.",
         token=token,
         chat_id=chat_id,
     )

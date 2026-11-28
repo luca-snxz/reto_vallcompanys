@@ -807,5 +807,8 @@ class ReminderAgent:
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
-        historial_telegram.registrar(self.AGENT_NAME, self.userMessageText, result)
+        historial_telegram.registrar(
+            self.AGENT_NAME, self.userMessageText, result,
+            estado_previo=self.payload.get("previous_state"),
+        )
         return result

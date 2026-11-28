@@ -1356,5 +1356,26 @@ class PedidoPiensoAgent:
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
-        historial_telegram.registrar(self.AGENT_NAME, self.userMessageText, result)
+        historial_telegram.registrar(
+            self.AGENT_NAME, self.userMessageText, result,
+            estado_previo=self.payload.get("previous_state"),
+            nombres=self._nombres_para_historial(),
+        )
         return result
+
+    def _nombres_para_historial(self):
+        """Nombres de granjas y piensos que ya se pidieron a Brain en este mensaje (sin
+        llamadas nuevas), para que el historial de Telegram diga «Lleixa Colomé (34300)»."""
+        granjas, piensos = {}, {}
+        for clave, valor in self._cache.items():
+            if not isinstance(valor, dict):
+                continue
+            if clave[0] == "get_farms":
+                for farm in valor.get("farms") or []:
+                    if isinstance(farm, dict) and farm.get("Granja") and farm.get("Nombre"):
+                        granjas[str(farm["Granja"])] = str(farm["Nombre"])
+            elif clave[0] == "get_piensos":
+                for pienso in valor.get("piensos") or []:
+                    if isinstance(pienso, dict) and pienso.get("Pienso") and pienso.get("Descripcion"):
+                        piensos[str(pienso["Pienso"])] = str(pienso["Descripcion"])
+        return {"granjas": granjas, "piensos": piensos}
