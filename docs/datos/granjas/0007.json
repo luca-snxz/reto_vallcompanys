@@ -1,0 +1,110 @@
+{
+  "farm": {
+    "Granja": "0007",
+    "Localidad": "TOLEDO",
+    "Nombre": "La Dehesilla",
+    "TipoGranja": "ENGORDE",
+    "Vigente": false
+  },
+  "lotes": {
+    "count": 3,
+    "device_id": "raton8",
+    "granja": "0007",
+    "lots": [
+      {
+        "Cantidad": 1300,
+        "Estado": false,
+        "FechaEntrada": "2025-02-20T00:00:00",
+        "Granja": "0007",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 1280,
+        "Estado": false,
+        "FechaEntrada": "2025-08-30T00:00:00",
+        "Granja": "0007",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 1340,
+        "Estado": false,
+        "FechaEntrada": "2026-03-15T00:00:00",
+        "Granja": "0007",
+        "Lote": "03"
+      }
+    ]
+  },
+  "silos": {
+    "count": 2,
+    "device_id": "raton8",
+    "granja": "0007",
+    "silos": [
+      {
+        "Capacidad": 12000,
+        "Granja": "0007",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 15000,
+        "Granja": "0007",
+        "Silo": "2"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0007",
+    "program": {
+      "farm": {
+        "Granja": "0007",
+        "Localidad": "TOLEDO",
+        "Nombre": "La Dehesilla",
+        "TipoGranja": "ENGORDE",
+        "Vigente": false
+      },
+      "program_type": "ENGORDE",
+      "rows": [
+        {
+          "Descripcion": "Crecimiento medicado",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "1",
+          "Granja": "0007",
+          "Pienso": "CL-02",
+          "Prevista": 5400.0,
+          "Real": 0.0
+        },
+        {
+          "Descripcion": "Prestarter engorde",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "2",
+          "Granja": "0007",
+          "Pienso": "CC-21",
+          "Prevista": 12000.0,
+          "Real": 0.0
+        },
+        {
+          "Descripcion": "Crecimiento engorde",
+          "Desvio": 40.0,
+          "DesvioInf": 25.0,
+          "Etapa": "3",
+          "Granja": "0007",
+          "Pienso": "CC-31",
+          "Prevista": 22500.0,
+          "Real": 0.0
+        },
+        {
+          "Descripcion": "Acabado engorde",
+          "Desvio": 50.0,
+          "DesvioInf": 25.0,
+          "Etapa": "4",
+          "Granja": "0007",
+          "Pienso": "CC-41",
+          "Prevista": 33000.0,
+          "Real": 0.0
+        }
+      ]
+    }
+  }
+}

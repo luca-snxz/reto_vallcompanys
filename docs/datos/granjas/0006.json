@@ -1,0 +1,139 @@
+{
+  "farm": {
+    "Granja": "0006",
+    "Localidad": "TARRAGONA",
+    "Nombre": "Mas del Sol",
+    "TipoGranja": "MADRES",
+    "Vigente": true
+  },
+  "lotes": {
+    "count": 4,
+    "device_id": "raton8",
+    "granja": "0006",
+    "lots": [
+      {
+        "Cantidad": 540,
+        "Estado": false,
+        "FechaEntrada": "2024-12-19T00:00:00",
+        "Granja": "0006",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 590,
+        "Estado": false,
+        "FechaEntrada": "2025-07-17T00:00:00",
+        "Granja": "0006",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 610,
+        "Estado": false,
+        "FechaEntrada": "2026-02-12T00:00:00",
+        "Granja": "0006",
+        "Lote": "03"
+      },
+      {
+        "Cantidad": 630,
+        "Estado": true,
+        "FechaEntrada": "2026-07-28T00:00:00",
+        "Granja": "0006",
+        "Lote": "04"
+      }
+    ]
+  },
+  "silos": {
+    "count": 6,
+    "device_id": "raton8",
+    "granja": "0006",
+    "silos": [
+      {
+        "Capacidad": 9000,
+        "Granja": "0006",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 10000,
+        "Granja": "0006",
+        "Silo": "2"
+      },
+      {
+        "Capacidad": 11000,
+        "Granja": "0006",
+        "Silo": "3"
+      },
+      {
+        "Capacidad": 13000,
+        "Granja": "0006",
+        "Silo": "4"
+      },
+      {
+        "Capacidad": 15000,
+        "Granja": "0006",
+        "Silo": "5"
+      },
+      {
+        "Capacidad": 16000,
+        "Granja": "0006",
+        "Silo": "6"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0006",
+    "program": {
+      "farm": {
+        "Granja": "0006",
+        "Localidad": "TARRAGONA",
+        "Nombre": "Mas del Sol",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "program_type": "MADRES",
+      "rows": [
+        {
+          "Descripcion": "Reposicion madres",
+          "Granja": "0006",
+          "Pienso": "CM-20",
+          "Silo": "1"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0006",
+          "Pienso": "CM-30",
+          "Silo": "2"
+        },
+        {
+          "Descripcion": "Reposicion madres",
+          "Granja": "0006",
+          "Pienso": "CM-20",
+          "Silo": "2"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0006",
+          "Pienso": "CM-30",
+          "Silo": "3"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0006",
+          "Pienso": "CM-30",
+          "Silo": "4"
+        },
+        {
+          "Descripcion": "Lactacion madres",
+          "Granja": "0006",
+          "Pienso": "CM-40",
+          "Silo": "5"
+        },
+        {
+          "Descripcion": "Lactacion madres",
+          "Granja": "0006",
+          "Pienso": "CM-40",
+          "Silo": "6"
+        }
+      ]
+    }
+  }
+}

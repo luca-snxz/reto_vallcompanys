@@ -1,0 +1,100 @@
+{
+  "farm": {
+    "Granja": "0003",
+    "Localidad": "GIRONA",
+    "Nombre": "Can Rovira",
+    "TipoGranja": "MADRES",
+    "Vigente": true
+  },
+  "lotes": {
+    "count": 4,
+    "device_id": "raton8",
+    "granja": "0003",
+    "lots": [
+      {
+        "Cantidad": 650,
+        "Estado": false,
+        "FechaEntrada": "2024-11-22T00:00:00",
+        "Granja": "0003",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 720,
+        "Estado": false,
+        "FechaEntrada": "2025-08-14T00:00:00",
+        "Granja": "0003",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 700,
+        "Estado": false,
+        "FechaEntrada": "2026-01-20T00:00:00",
+        "Granja": "0003",
+        "Lote": "03"
+      },
+      {
+        "Cantidad": 760,
+        "Estado": true,
+        "FechaEntrada": "2026-07-02T00:00:00",
+        "Granja": "0003",
+        "Lote": "04"
+      }
+    ]
+  },
+  "silos": {
+    "count": 3,
+    "device_id": "raton8",
+    "granja": "0003",
+    "silos": [
+      {
+        "Capacidad": 8000,
+        "Granja": "0003",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 10000,
+        "Granja": "0003",
+        "Silo": "2"
+      },
+      {
+        "Capacidad": 12000,
+        "Granja": "0003",
+        "Silo": "3"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0003",
+    "program": {
+      "farm": {
+        "Granja": "0003",
+        "Localidad": "GIRONA",
+        "Nombre": "Can Rovira",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "program_type": "MADRES",
+      "rows": [
+        {
+          "Descripcion": "Reposicion madres",
+          "Granja": "0003",
+          "Pienso": "CM-20",
+          "Silo": "1"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0003",
+          "Pienso": "CM-30",
+          "Silo": "2"
+        },
+        {
+          "Descripcion": "Lactacion madres",
+          "Granja": "0003",
+          "Pienso": "CM-40",
+          "Silo": "3"
+        }
+      ]
+    }
+  }
+}

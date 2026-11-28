@@ -1,0 +1,104 @@
+{
+  "farm": {
+    "Granja": "0008",
+    "Localidad": "BARCELONA",
+    "Nombre": "Can Ferrer",
+    "TipoGranja": "MADRES",
+    "Vigente": true
+  },
+  "lotes": {
+    "count": 3,
+    "device_id": "raton8",
+    "granja": "0008",
+    "lots": [
+      {
+        "Cantidad": 680,
+        "Estado": false,
+        "FechaEntrada": "2025-01-09T00:00:00",
+        "Granja": "0008",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 710,
+        "Estado": false,
+        "FechaEntrada": "2025-09-22T00:00:00",
+        "Granja": "0008",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 735,
+        "Estado": true,
+        "FechaEntrada": "2026-06-30T00:00:00",
+        "Granja": "0008",
+        "Lote": "03"
+      }
+    ]
+  },
+  "silos": {
+    "count": 4,
+    "device_id": "raton8",
+    "granja": "0008",
+    "silos": [
+      {
+        "Capacidad": 8000,
+        "Granja": "0008",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 9500,
+        "Granja": "0008",
+        "Silo": "2"
+      },
+      {
+        "Capacidad": 12500,
+        "Granja": "0008",
+        "Silo": "3"
+      },
+      {
+        "Capacidad": 15000,
+        "Granja": "0008",
+        "Silo": "4"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0008",
+    "program": {
+      "farm": {
+        "Granja": "0008",
+        "Localidad": "BARCELONA",
+        "Nombre": "Can Ferrer",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "program_type": "MADRES",
+      "rows": [
+        {
+          "Descripcion": "Reposicion madres",
+          "Granja": "0008",
+          "Pienso": "CM-20",
+          "Silo": "1"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0008",
+          "Pienso": "CM-30",
+          "Silo": "2"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0008",
+          "Pienso": "CM-30",
+          "Silo": "3"
+        },
+        {
+          "Descripcion": "Lactacion madres",
+          "Granja": "0008",
+          "Pienso": "CM-40",
+          "Silo": "4"
+        }
+      ]
+    }
+  }
+}

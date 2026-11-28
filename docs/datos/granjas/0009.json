@@ -1,0 +1,137 @@
+{
+  "farm": {
+    "Granja": "0009",
+    "Localidad": "HUESCA",
+    "Nombre": "Los Olivos",
+    "TipoGranja": "ENGORDE",
+    "Vigente": true
+  },
+  "lotes": {
+    "count": 4,
+    "device_id": "raton8",
+    "granja": "0009",
+    "lots": [
+      {
+        "Cantidad": 1450,
+        "Estado": false,
+        "FechaEntrada": "2025-04-14T00:00:00",
+        "Granja": "0009",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 1510,
+        "Estado": false,
+        "FechaEntrada": "2025-12-03T00:00:00",
+        "Granja": "0009",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 1490,
+        "Estado": false,
+        "FechaEntrada": "2026-03-26T00:00:00",
+        "Granja": "0009",
+        "Lote": "03"
+      },
+      {
+        "Cantidad": 1550,
+        "Estado": true,
+        "FechaEntrada": "2026-07-19T00:00:00",
+        "Granja": "0009",
+        "Lote": "04"
+      }
+    ]
+  },
+  "silos": {
+    "count": 6,
+    "device_id": "raton8",
+    "granja": "0009",
+    "silos": [
+      {
+        "Capacidad": 10000,
+        "Granja": "0009",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 11000,
+        "Granja": "0009",
+        "Silo": "2"
+      },
+      {
+        "Capacidad": 12000,
+        "Granja": "0009",
+        "Silo": "3"
+      },
+      {
+        "Capacidad": 13000,
+        "Granja": "0009",
+        "Silo": "4"
+      },
+      {
+        "Capacidad": 14000,
+        "Granja": "0009",
+        "Silo": "5"
+      },
+      {
+        "Capacidad": 16000,
+        "Granja": "0009",
+        "Silo": "6"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0009",
+    "program": {
+      "farm": {
+        "Granja": "0009",
+        "Localidad": "HUESCA",
+        "Nombre": "Los Olivos",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "program_type": "ENGORDE",
+      "rows": [
+        {
+          "Descripcion": "Crecimiento medicado",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "1",
+          "Granja": "0009",
+          "Pienso": "CL-02",
+          "Prevista": 6000.0,
+          "Real": 5950.0
+        },
+        {
+          "Descripcion": "Prestarter engorde",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "2",
+          "Granja": "0009",
+          "Pienso": "CC-21",
+          "Prevista": 13500.0,
+          "Real": 13400.0
+        },
+        {
+          "Descripcion": "Crecimiento engorde",
+          "Desvio": 40.0,
+          "DesvioInf": 25.0,
+          "Etapa": "3",
+          "Granja": "0009",
+          "Pienso": "CC-31",
+          "Prevista": 25000.0,
+          "Real": 33000.0
+        },
+        {
+          "Descripcion": "Acabado engorde",
+          "Desvio": 50.0,
+          "DesvioInf": 25.0,
+          "Etapa": "4",
+          "Granja": "0009",
+          "Pienso": "CC-41",
+          "Prevista": 34000.0,
+          "Real": 0.0
+        }
+      ]
+    }
+  }
+}
