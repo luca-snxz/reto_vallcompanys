@@ -26,6 +26,7 @@ except ModuleNotFoundError as error:
 
 # Opcionales de Héctor: fecha de entrega, mensaje de la granja y listados para consultas.
 from . import opcionales
+import historial  # registro local de cada mensaje y copia en Telegram (historial.py)
 
 # Tarjetas del reloj ([INFO], [ELIGE], [CONFIRMA], [OK], [ERROR]): investigación UX.
 from . import tarjetas
@@ -240,6 +241,7 @@ class PedidoPiensoAgent:
         self._cache = {}
         self._pendiente_prev = None  # pregunta de candidatos del mensaje anterior
         self._tarjeta = None  # etiqueta de la tarjeta del reloj para este mensaje
+        self._llm_original = None  # lo que propuso el LLM, antes de corregirlo (historial)
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -280,6 +282,8 @@ class PedidoPiensoAgent:
         return previous_state
 
     def set_llm_response(self, llm_response):
+        # Copia intacta para el historial: _normalizar_respuesta cambia el dict en su sitio.
+        self._llm_original = copy.deepcopy(llm_response)
         self.chatGPTResponse = llm_response
 
     # ------------------------------------------------------------------
@@ -1436,9 +1440,31 @@ class PedidoPiensoAgent:
     def build_result(self):
         reply_text = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply_text).strip()
-        return {
+        result = {
             "reply": tarjetas.poner(reply_text, self._tarjeta) or "No tengo una respuesta valida ahora mismo.",
             "voice_reply": reply_voice or reply_text,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
+        historial.registrar(
+            self.AGENT_NAME, self.payload, result,
+            llm=self._llm_original, nombres=self._nombres_para_historial(),
+        )
+        return result
+
+    def _nombres_para_historial(self):
+        """Nombres de granjas y piensos que ya se pidieron a Brain en este mensaje (sin
+        llamadas nuevas), para que el historial de Telegram diga «Lleixa Colomé (34300)»."""
+        granjas, piensos = {}, {}
+        for clave, valor in self._cache.items():
+            if not isinstance(valor, dict):
+                continue
+            if clave[0] == "get_farms":
+                for farm in valor.get("farms") or []:
+                    if isinstance(farm, dict) and farm.get("Granja") and farm.get("Nombre"):
+                        granjas[str(farm["Granja"])] = str(farm["Nombre"])
+            elif clave[0] == "get_piensos":
+                for pienso in valor.get("piensos") or []:
+                    if isinstance(pienso, dict) and pienso.get("Pienso") and pienso.get("Descripcion"):
+                        piensos[str(pienso["Pienso"])] = str(pienso["Descripcion"])
+        return {"granjas": granjas, "piensos": piensos}

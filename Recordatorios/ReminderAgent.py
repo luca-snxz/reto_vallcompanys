@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 from PedidoPienso import tarjetas  # [INFO] [ELIGE] [CONFIRMA] [OK] [ERROR] (investigación UX)
 from Recordatorios import consultas, fechas
+import historial  # registro local de cada mensaje y copia en Telegram (historial.py)
 
 # El día de la semana va siempre escrito: «mañana» o «el 29» se confunden; «dom 29» no.
 DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
@@ -154,7 +155,8 @@ class ReminderAgent:
         self.cancelar_id = ""             # id que se quiere cancelar en este mensaje
         self.cancelar_confirmado = False  # True solo tras «sí» a «¿Cancelo el #N?»
         self._tarjeta = None              # tarjeta del reloj para este mensaje (tarjetas.py)
-        self.prefijo = ""                 # «No te he entendido.» delante del resumen (R6)
+        self._llm_original = None         # lo que propuso el LLM, antes de corregirlo (historial)
+        self.prefijo = ""               # «No te he entendido.» delante del resumen (R6)
         self.repetir_tal_cual = False     # resumen restaurado: no se vuelve a avisar de duplicados
         self.mover = None                 # qué hacer en processResponse para mover uno (funcionalidad 3)
 
@@ -194,6 +196,8 @@ class ReminderAgent:
         return previous_state
 
     def set_llm_response(self, llm_response):
+        # Copia intacta para el historial, antes de que el código la corrija.
+        self._llm_original = copy.deepcopy(llm_response)
         self.chatGPTResponse = llm_response
 
     # ------------------------------------------------------------------
@@ -1360,9 +1364,12 @@ class ReminderAgent:
     def build_result(self):
         reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         voice_reply = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
-        return {
+        result = {
             "reply": tarjetas.poner(reply, self.tarjeta_final()),
             "voice_reply": voice_reply,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
+        historial.registrar(self.AGENT_NAME, self.payload, result,
+                            llm=self._llm_original)
+        return result

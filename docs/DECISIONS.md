@@ -98,6 +98,25 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Ojo: con el LLM real (`tools/chat.py`) el campo `Pienso` llega como «GC 33» sin el
   «si no, 31», y la granja como «germans jakesa colomé» sin el número. El matching ya lo
   entiende si le llega la frase entera; que llegue depende del prompt o del agente.
+## 2026-11-28: Historial del reloj en Telegram (opcional)
+- Quién: luca-snxz (Luca, vía Claude)
+- Decisión: nuevo `historial_telegram.py` en la raíz (lo usan los dos agentes, por eso no va
+  dentro de una carpeta). `build_result()` de `PedidoPiensoAgent` y de `ReminderAgent`
+  llama a `historial_telegram.registrar(...)`: manda a un chat de Telegram lo que dijo el
+  granjero y lo que contestamos. En Recordatorios (de Eric) solo son esas dos líneas.
+- Seguridad: no hace nada sin `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en `.env` (añadido a
+  `.gitignore`); solo envía desde `python app.py` (los tests, `tools/chat.py` y los
+  escenarios no, salvo `TELEGRAM_HISTORIAL=1`); envía en un hilo aparte con timeout de 5 s
+  y un fallo de Telegram nunca cambia la respuesta al reloj. Configuración:
+  `python tools/telegram_setup.py TU_TOKEN`.
+- Por qué Telegram y no WhatsApp: VallChat es de Vall Companys y no tiene API para nosotros;
+  la API de WhatsApp Business pide cuenta de empresa y número verificado.
+- Formato: sin emojis ni códigos internos. Aviso al empezar cada conversación; lo que dice el
+  granjero sale como «Tú» y la respuesta como «Asistente», enlazada a ese mensaje (un bot
+  no puede escribir en nombre de la persona). Debajo, el paso en palabras («Esperando que
+  confirmes el pedido») y una ficha del pedido o del recordatorio solo cuando sus datos
+  cambian. Solo suena el móvil al crear algo. Si Telegram pide esperar (429) se reintenta, y
+  si no entiende el HTML se manda en texto plano.
 
 ## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
 - Quién: luca-snxz (Luca, vía Claude)

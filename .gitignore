@@ -18,3 +18,9 @@ compile_stderr_bg.txt
 *.old
 Thumbs.db
 .DS_Store
+
+# Claves locales (historial de Telegram): nunca a git
+.env
+
+# Historial local del reloj (historial.py): puede llevar datos de las pruebas
+registros/
