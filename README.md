@@ -73,7 +73,10 @@ Está en `Recordatorios/`. Crea alarmas con fecha y hora, con texto o sin él. E
 como «mañana a las 9», «en 10 minutos» o «el día 12»; un día sin mes es el próximo día 12 que
 llegue. Si la hora es ambigua («a las 6»), pregunta si es de la mañana o de la tarde. No acepta
 fechas que no existen ni momentos que ya han pasado, y si no se dice tono, o se dice uno que no
-existe, usa `tono1`. Antes de crear enseña un resumen y espera el sí.
+existe, usa `tono1`. Antes de crear enseña un resumen y espera el sí. En ese resumen avisa si
+ya hay uno con el mismo texto ese día («Ojo: ya tienes "regar" mañana a las 9. ¿Creo otro
+igual?») o otro a la misma hora («A las 09:00 ya suena "vacunar". ¿Lo pongo igualmente?»): por
+voz es fácil pedir lo mismo dos veces. Solo avisa; decide el usuario con su sí o su no.
 
 Además lista los recordatorios pendientes («¿qué recordatorios tengo?») y los cancela por número
 o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
