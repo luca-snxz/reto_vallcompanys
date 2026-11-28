@@ -19,9 +19,16 @@ AHORA = datetime(2026, 11, 28, 12, 0)
 
 
 class FakeBrain:
-    def __init__(self, falla=False):
+    def __init__(self, falla=False, pendientes=None, falla_lista=False, cancel_updated=True,
+                 falla_cancel=False):
         self.falla = falla
         self.creados = []
+        self.pendientes = list(pendientes or [])
+        self.falla_lista = falla_lista
+        self.cancel_updated = cancel_updated
+        self.falla_cancel = falla_cancel
+        self.cancelados = []
+        self.listados = []
 
     def create_reminder(self, text, scheduled_at, tone="tono1", metadata=None):
         if self.falla:
@@ -30,10 +37,34 @@ class FakeBrain:
         return {"reminder": {"reminder_id": "42", "text": text,
                              "scheduled_at": scheduled_at, "tone": tone, "status": "pending"}}
 
+    def list_reminders(self, include_closed=False, limit=10):
+        self.listados.append({"include_closed": include_closed, "limit": limit})
+        if self.falla_lista:
+            raise RuntimeError("Brain caído")
+        return {"count": len(self.pendientes), "reminders": self.pendientes[:limit]}
+
+    def cancel_reminder(self, reminder_id):
+        if self.falla_cancel:
+            raise RuntimeError("Brain caído")
+        self.cancelados.append(str(reminder_id))
+        return {"updated": self.cancel_updated, "reminder": {"reminder_id": str(reminder_id)}}
+
     def api(self):
         return {"create_reminder": self.create_reminder,
-                "list_reminders": lambda **k: {"count": 0, "reminders": []},
-                "cancel_reminder": lambda reminder_id: {"updated": True, "reminder": {}}}
+                "list_reminders": self.list_reminders,
+                "cancel_reminder": self.cancel_reminder}
+
+
+def pendiente(rid, texto, cuando):
+    return {"reminder_id": str(rid), "device_id": "raton8", "text": texto,
+            "scheduled_at": cuando, "status": "pending", "shown_at": None,
+            "dismissed_at": None, "tone": "tono1"}
+
+
+REGAR = pendiente(12, "regar", "2026-11-29T09:00:00")
+ALARMA = pendiente(13, "", "2026-11-30T07:30:00")
+VACUNAR = pendiente(14, "vacunar cerdas", "2026-12-05T17:00:00")
+REGAR_HUERTO = pendiente(15, "regar huerto", "2026-12-06T18:00:00")
 
 
 class AgenteFijo(ReminderAgent):
@@ -511,6 +542,172 @@ class TestNoEsSalir(unittest.TestCase):
         self.assertEqual(estado(r), "REM_WAITING_REQUEST")
         self.assertFalse(r["delete_conversation"])
         self.assertNotIn("Hasta luego", r["reply"])
+
+
+class TestListar(unittest.TestCase):
+    """Opcional 1: REM_INFO_LIST."""
+
+    def listar(self, brain, previo=None, frase="qué recordatorios tengo"):
+        return turno(frase, llm("REM_INFO_LIST"), previo, brain)
+
+    def test_ninguno(self):
+        r, _ = self.listar(FakeBrain())
+        self.assertIn("No tienes recordatorios pendientes", r["reply"])
+        self.assertFalse(r["delete_conversation"])
+
+    def test_uno(self):
+        r, brain = self.listar(FakeBrain(pendientes=[REGAR]))
+        self.assertIn("1 pendiente", r["reply"])
+        self.assertIn("#12 regar 29/11 09:00", r["reply"])
+        self.assertEqual(r["voice_reply"], "Tienes 1: regar mañana a las 9.")
+        self.assertEqual(brain.listados, [{"include_closed": False, "limit": 5}])
+
+    def test_varios_ordenados_y_alarma_sin_texto(self):
+        r, _ = self.listar(FakeBrain(pendientes=[VACUNAR, ALARMA, REGAR]))
+        self.assertIn("3 pendientes", r["reply"])
+        lineas = r["reply"].splitlines()
+        self.assertEqual(lineas[1:4], ["#12 regar 29/11 09:00", "#13 alarma 30/11 07:30",
+                                       "#14 vacunar cerdas 05/12 17:00"])
+        self.assertEqual(r["voice_reply"], "Tienes 3. El próximo, regar mañana a las 9.")
+        self.assertNotIn("«", r["reply"])
+
+    def test_error_de_brain(self):
+        r, _ = self.listar(FakeBrain(falla_lista=True))
+        self.assertEqual(r["reply"], "No puedo consultar los recordatorios ahora.")
+        self.assertFalse(r["delete_conversation"])
+
+    def test_no_pierde_el_recordatorio_a_medias(self):
+        previo = llm("REM_CONFIRM", "comprar pienso", "20-08-2027", "17:00")
+        r, brain = turno("qué recordatorios tengo", llm("REM_INFO_LIST"), previo,
+                         FakeBrain(pendientes=[REGAR]))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Texto"], rem["Fecha"], rem["Hora"]),
+                         ("comprar pienso", "20-08-2027", "17:00"))
+        self.assertIn("sigue a medias", r["reply"])
+        self.assertEqual(brain.creados, [])
+        # Y después se puede seguir: enseña el resumen otra vez (no crea sin confirmar).
+        r2, brain2 = turno("sí", llm("REM_CREATE", "comprar pienso", "20-08-2027", "17:00"),
+                           r["agent_state"])
+        self.assertEqual(estado(r2), "REM_CONFIRM")
+        self.assertEqual(brain2.creados, [])
+
+
+class TestCancelar(unittest.TestCase):
+    """Opcional 2: REM_CANCEL por ReminderId, siempre con confirmación."""
+
+    def brain(self, **kw):
+        return FakeBrain(pendientes=[REGAR, ALARMA, VACUNAR, REGAR_HUERTO], **kw)
+
+    def pedir(self, frase, rid="", brain=None, previo=None):
+        brain = brain or self.brain()
+        respuesta = llm("REM_CANCEL")
+        respuesta["ModelParms"]["Reminder"]["ReminderId"] = rid
+        r, _ = turno(frase, respuesta, previo, brain)
+        return r, brain
+
+    def test_con_confirmacion(self):
+        r1, brain = self.pedir("cancela el recordatorio 12", "12")
+        self.assertEqual(estado(r1), "REM_CANCEL")
+        self.assertIn("¿Cancelo el #12 regar 29/11 09:00?", r1["reply"])
+        self.assertEqual(brain.cancelados, [])  # todavía no
+        r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
+        self.assertEqual(brain.cancelados, ["12"])
+        self.assertIn("Cancelado", r2["reply"])
+        self.assertNotIn("PendienteCancelar", r2["agent_state"]["ModelParms"])
+        self.assertFalse(r2["delete_conversation"])
+
+    def test_id_dicho_solo_en_el_texto(self):
+        # Aunque el LLM no rellene ReminderId, el código lee «recordatorio 14».
+        r, _ = self.pedir("cancela el recordatorio 14", "")
+        self.assertIn("¿Cancelo el #14 vacunar cerdas", r["reply"])
+
+    def test_cancela_el_recordatorio_no_es_salir(self):
+        respuesta = llm("REM_EXIT")
+        r, _ = turno("cancela el recordatorio 12", respuesta, None, self.brain())
+        self.assertEqual(estado(r), "REM_CANCEL")
+        self.assertFalse(r["delete_conversation"])
+
+    def test_id_que_no_existe(self):
+        r, brain = self.pedir("cancela el recordatorio 99", "99")
+        self.assertIn("No encuentro el recordatorio 99", r["reply"])
+        self.assertIn("#12 regar", r["reply"])  # enseña los que hay
+        self.assertNotIn("PendienteCancelar", r["agent_state"]["ModelParms"])
+        self.assertEqual(brain.cancelados, [])
+
+    def test_no_a_la_confirmacion(self):
+        r1, brain = self.pedir("cancela el recordatorio 12", "12")
+        r2, _ = turno("no", llm("REM_EXIT"), r1["agent_state"], brain)
+        self.assertEqual(brain.cancelados, [])
+        self.assertIn("no cancelo nada", r2["reply"])
+        self.assertFalse(r2["delete_conversation"])
+        self.assertNotIn("PendienteCancelar", r2["agent_state"]["ModelParms"])
+
+    def test_updated_false(self):
+        brain = self.brain(cancel_updated=False)
+        r1, _ = self.pedir("cancela el recordatorio 12", "12", brain)
+        r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
+        self.assertEqual(r2["reply"], "No he podido cancelarlo.")
+
+    def test_excepcion_al_cancelar(self):
+        brain = self.brain(falla_cancel=True)
+        r1, _ = self.pedir("cancela el recordatorio 12", "12", brain)
+        r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
+        self.assertEqual(r2["reply"], "No he podido cancelarlo.")
+
+    def test_error_al_consultar(self):
+        r, brain = self.pedir("cancela el recordatorio 12", "12", self.brain(falla_lista=True))
+        self.assertEqual(r["reply"], "No puedo consultar los recordatorios ahora.")
+        self.assertEqual(brain.cancelados, [])
+
+    def test_sin_numero_un_candidato(self):
+        r1, brain = self.pedir("cancela el de vacunar")
+        self.assertIn("¿Cancelo el #14 vacunar cerdas 05/12 17:00?", r1["reply"])
+        r2, _ = turno("vale", llm("REM_CANCEL"), r1["agent_state"], brain)
+        self.assertEqual(brain.cancelados, ["14"])
+
+    def test_sin_numero_alarma_sin_texto(self):
+        r, _ = self.pedir("borra la alarma")
+        self.assertIn("¿Cancelo el #13 alarma", r["reply"])
+
+    def test_sin_numero_varios_candidatos_pregunta(self):
+        r1, brain = self.pedir("cancela el de regar")
+        self.assertIn("¿Cuál cancelo?", r1["reply"])
+        self.assertIn("#12 regar", r1["reply"])
+        self.assertIn("#15 regar huerto", r1["reply"])
+        self.assertNotIn("#14", r1["reply"])        # solo los que encajan
+        self.assertNotIn("PendienteCancelar", r1["agent_state"]["ModelParms"])
+        # Responde con el número -> propone ese y pide confirmación.
+        r2, _ = turno("el 15", llm("REM_CAPTURE"), r1["agent_state"], brain)
+        self.assertIn("¿Cancelo el #15 regar huerto", r2["reply"])
+        self.assertEqual(brain.cancelados, [])
+        r3, _ = turno("sí", llm("REM_CANCEL"), r2["agent_state"], brain)
+        self.assertEqual(brain.cancelados, ["15"])
+
+    def test_sin_numero_ninguno_encaja_ensena_todos(self):
+        r, brain = self.pedir("cancela el de ordeñar")
+        self.assertIn("¿Cuál cancelo?", r["reply"])
+        self.assertIn("#12", r["reply"])
+        self.assertEqual(brain.cancelados, [])
+
+    def test_sin_pendientes(self):
+        r, _ = self.pedir("cancela el recordatorio 12", "12", FakeBrain())
+        self.assertIn("No tienes recordatorios pendientes", r["reply"])
+
+    def test_salir_durante_la_confirmacion(self):
+        r1, brain = self.pedir("cancela el recordatorio 12", "12")
+        r2, _ = turno("salir", llm("REM_EXIT"), r1["agent_state"], brain)
+        self.assertEqual(estado(r2), "REM_EXIT")
+        self.assertTrue(r2["delete_conversation"])
+        self.assertEqual(brain.cancelados, [])
+
+    def test_no_pierde_el_recordatorio_a_medias(self):
+        previo = llm("REM_CONFIRM", "comprar pienso", "20-08-2027", "17:00")
+        r1, brain = self.pedir("cancela el recordatorio 12", "12", previo=previo)
+        r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
+        self.assertEqual(brain.cancelados, ["12"])
+        self.assertEqual(brain.creados, [])  # el «sí» era para cancelar, no para crear
+        rem = r2["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual(rem["Texto"], "comprar pienso")
 
 
 class TestTextoParaReloj(unittest.TestCase):
