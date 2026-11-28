@@ -72,7 +72,7 @@ Campos y tipos exactos: `PedidoPienso/GUIA_PEDIDO_PIENSO.md` y `Recordatorios/GU
 
 ### Estados
 
-- PedidoPienso: `PP_WAITING_REQUEST`, `PP_CAPTURE`, `PP_CONFIRM`, `PP_CREATE`, `PP_INFO_FARMS|SILOS|PROGRAM|PEDIDO`, `PP_EXIT`.
+- PedidoPienso: `PP_WAITING_REQUEST`, `PP_CAPTURE`, `PP_CONFIRM`, `PP_CREATE`, `PP_INFO_FARMS|SILOS|PROGRAM|PEDIDO|PIENSOS`, `PP_EXIT`.
 - Recordatorios: `REM_WAITING_REQUEST`, `REM_CAPTURE`, `REM_CONFIRM`, `REM_CREATE`, `REM_INFO_LIST`, `REM_CANCEL`, `REM_EXIT`.
 - Regla común: un dato erróneo o incompleto → seguir en `*_CAPTURE` y pedir la corrección (nunca cerrar ni crear).
   Solo pasar a `*_CONFIRM` con datos válidos; solo a `*_CREATE` si el usuario confirma ese resumen.

@@ -10,6 +10,36 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Arreglos de la auditoría de bugs (rama `hector-arreglos-auditoria`)
+- Quién: RecklessCat55 (Héctor, vía Claude)
+- Decisión (PedidoPienso):
+  - **Regla 4:** si la granja cambia y el `LoteGranja` es el que venía del mensaje anterior,
+    se vacía (salvo que el usuario diga «lote» en ese mensaje). Antes la 0002 (lotes 02 y 03)
+    se quedaba con el 03 de la 0001 sin preguntar. `Pendiente` de lotes guarda también la
+    `granja` para la que se ofrecieron.
+  - **Consultas:** `PP_INFO_*` no cambian el pedido en curso; la granja consultada se busca
+    primero en la frase del usuario. Solo sin pedido en curso se queda la consultada.
+  - **Estado nuevo `PP_INFO_PIENSOS`** (opcional 1 pide consultar también piensos). El código
+    lo reconoce aunque el LLM proponga captura («¿qué piensos hay?»).
+    `opcionales.piensos_de_granja`.
+  - Un «no» con `PP_EXIT` del LLM no cierra (lo que ya decía la PR #13; en PedidoPienso solo
+    dependía del prompt).
+  - Respuesta a «¿Qué granja: A o B?»: se busca primero entre esos candidatos y los ordinales
+    («la segunda», «el último») son la posición (`matching.indice_ordinal`), no un código.
+  - `_parse_kilos` usa `validaciones.a_kilos` («6000.0» = 6000, antes 60000).
+    `validar_lote` acepta «3» como «03». El silo se comprueba antes que los kilos.
+- Decisión (Recordatorios, encima de lo de Eric de la PR #29): hora corregida («a las 9, no, mejor a las 10»), hora
+  suelta («5») pregunta mañana/tarde, medianoche repetida no suma otro día, «para» solo
+  frena si es «para», tras cancelar se sale de `REM_CANCEL` (y un fallo se puede reintentar),
+  «cancela este recordatorio» a medias = salir, «y cuarto» / «tres cuartos» en el tiempo
+  relativo. Sin claves ni estados nuevos.
+- Alarmas sin texto: otra alarma ese día a otra hora se sigue avisando (lo decidió Eric y
+  tiene test), pero el mensaje dice «a otra hora» y pregunta «¿La pongo también?» en vez de
+  «¿Creo otro igual?». A la misma hora sigue siendo duplicado.
+- Por qué: auditoría del 2026-11-28; cada bug tiene un test que falla sin el arreglo
+  (`tests/test_auditoria_pienso.py`, `tests/test_auditoria_recordatorios.py`). Probado
+  también con el LLM real (`tools/chat.py`, sin crear nada).
+
 ## 2026-11-28: Cada trozo de un pedido dividido cumple el programa por sí solo
 - Quién: luca-snxz (vía Claude), con el fallo que encontró Samuraky (Samuel)
 - Decisión:

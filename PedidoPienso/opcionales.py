@@ -232,6 +232,37 @@ def listar_piensos(piensos):
     return "; ".join(salida) or "Sin piensos."
 
 
+def piensos_de_granja(farm, programa, piensos):
+    """Opcional 1: qué piensos tiene la granja ahora, en un mensaje corto de reloj.
+
+    MADRES: el pienso de cada silo. ENGORDE: el principal y los secundarios de la etapa actual
+    (sin medicados en la última) y el principal de la siguiente. Es orientativo: los kilos, el
+    pendiente y el mínimo para pasar de etapa se validan al hacer el pedido.
+    `programa` = get_farm_program(...)["program"]; `piensos` = get_piensos()["piensos"].
+    """
+    nombre = farm.get("Nombre") or farm.get("Granja")
+    rows = programa.get("rows") or []
+    etapa = etapa_actual(rows)
+    if etapa is None:
+        partes = [f"{r['Pienso']} silo {r.get('Silo', '?')}" for r in rows]
+        return f"Piensos de {nombre} (madres): {', '.join(partes) or 'sin programa'}."
+    por_etapa = {int(r["Etapa"]): r for r in rows if r.get("Etapa") not in (None, "")}
+    ultima = max(por_etapa)
+    principal = por_etapa[etapa]["Pienso"]
+    secundarios = sorted({
+        p["Pienso"] for p in piensos
+        if p.get("Etapa") not in (None, "") and int(p["Etapa"]) == etapa
+        and p["Pienso"] != principal and es_secundario(p["Pienso"], piensos)
+        and not (p.get("Medicado") and etapa == ultima)
+    })
+    texto = f"{nombre}, etapa {etapa}: {principal}"
+    if secundarios:
+        texto += f" (secundarios {', '.join(secundarios)})"
+    if etapa + 1 in por_etapa:
+        texto += f". Siguiente etapa: {por_etapa[etapa + 1]['Pienso']}"
+    return texto + "."
+
+
 def listar_silos(silos):
     return "; ".join(f"silo {s['Silo']}: {int(s['Capacidad'])} kg" for s in silos) or "Sin silos."
 

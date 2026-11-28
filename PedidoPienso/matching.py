@@ -50,6 +50,13 @@ ORDINALES = {
     "primero": 1, "primer": 1, "segundo": 2, "tercero": 3, "tercer": 3, "cuarto": 4,
     "quinto": 5, "sexto": 6, "septimo": 7, "octavo": 8, "noveno": 9, "decimo": 10,
 }
+# Para elegir entre las opciones que se acaban de ofrecer («la segunda», «el último»).
+# Aparte de ORDINALES a propósito: fuera de una elección, «la segunda» no es la granja 2.
+ORDINALES_ELECCION = {
+    "primero": 0, "primer": 0, "primera": 0, "segundo": 1, "segunda": 1,
+    "tercero": 2, "tercer": 2, "tercera": 2, "cuarto": 3, "cuarta": 3,
+    "quinto": 4, "quinta": 4, "ultimo": -1, "ultima": -1,
+}
 # Cómo dice la voz las letras de los códigos (CC-31, CL-02, CM-20).
 LETRAS = {"ce": "c", "ele": "l", "eme": "m"}
 
@@ -179,6 +186,20 @@ def _decidir(puntuados):
 
 def _vacio(texto):
     return not str(texto or "").strip()
+
+
+def indice_ordinal(texto, n):
+    """Posición (0..n-1) que el usuario elige con un ordinal: 'la segunda' -> 1,
+    'el último' -> n-1. None si no dice ningún ordinal o se sale de la lista.
+
+    Se usa al responder a «¿Qué granja: A o B?»: el ordinal es la opción ofrecida, no un
+    código ('el segundo' no es la granja 0002 ni 'el primero' el pienso CL-01)."""
+    for tok in _tokens(texto):
+        if tok in ORDINALES_ELECCION:
+            indice = ORDINALES_ELECCION[tok]
+            indice = n - 1 if indice < 0 else indice
+            return indice if 0 <= indice < n else None
+    return None
 
 
 # --------------------------------------------------------------------------- granja
