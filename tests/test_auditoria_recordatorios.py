@@ -182,6 +182,25 @@ class CancelaEsteRecordatorioTest(unittest.TestCase):
         self.assertIn("¿Cancelo el #12", r2["reply"])
 
 
+class RelativoDentroDelMensajeTest(unittest.TestCase):
+    """Bug de la rama eric (lo arregló Eric en 61ee7df): «en 20 minutos» dentro del aviso no
+    pisa la fecha y la hora dichas. Son los dos casos exactos del informe de la auditoría."""
+
+    def test_el_camion_llega_en_20_minutos(self):
+        r, _ = turno("recuérdame mañana a las 9 de la mañana que el camión llega en 20 minutos",
+                     llm(texto="el camión llega en 20 minutos", fecha="29-11-2026", hora="09:00"))
+        self.assertEqual((reminder(r)["Fecha"], reminder(r)["Hora"]), ("29-11-2026", "09:00"))
+
+    def test_en_dos_horas_de_antelacion(self):
+        r, _ = turno("recuérdame el lunes a las 10 de la mañana sacar el pienso en dos horas de antelación",
+                     llm(texto="sacar el pienso", fecha="30-11-2026", hora="10:00"))
+        self.assertEqual((reminder(r)["Fecha"], reminder(r)["Hora"]), ("30-11-2026", "10:00"))
+
+    def test_relativo_de_verdad_sigue_funcionando(self):
+        r, _ = turno("recuérdame regar en 10 minutos", llm(texto="regar", fecha="28-11-2026", hora="12:30"))
+        self.assertEqual((reminder(r)["Fecha"], reminder(r)["Hora"]), ("28-11-2026", "12:10"))
+
+
 class TiempoRelativoTest(unittest.TestCase):
     """«y cuarto» y «tres cuartos» también cuentan."""
 
