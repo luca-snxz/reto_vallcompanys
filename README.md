@@ -74,23 +74,38 @@ como «mañana a las 9», «en 10 minutos» o «el día 12»; un día sin mes es
 llegue. Los tiempos relativos («en 10 minutos», «dentro de 2 horas», «en media hora», «en hora
 y media») los calcula el código a partir de la hora actual, no el LLM, y pasan bien de un día
 al siguiente. Si la expresión es parte del mensaje («mañana a las 8 que el camión llega en una
-hora»), o si se dice también una hora o un día concretos, mandan esa hora y ese día. Si la hora es ambigua («a las 6»), pregunta si es de la mañana o de la tarde. No acepta
+hora»), o si se dice también una hora o un día concretos, mandan esa hora y ese día. Si la hora es ambigua («a las 6»), pregunta si es de la mañana o de la tarde; con «a las 12»,
+si es del mediodía o de la noche (las 12 de la noche son el final de ese día). «Las 2 de la
+noche» son las 02:00 y «las 10 de la noche», las 22:00. No acepta
 fechas que no existen ni momentos que ya han pasado, y si no se dice tono, o se dice uno que no
 existe, usa `tono1`. Antes de crear enseña un resumen y espera el sí. En ese resumen avisa si
 ya hay uno con el mismo texto ese día («Ojo: ya tienes "regar" mañana a las 9. ¿Creo otro
 igual?») o otro a la misma hora («A las 09:00 ya suena "vacunar". ¿Lo pongo igualmente?»): por
 voz es fácil pedir lo mismo dos veces. Solo avisa; decide el usuario con su sí o su no.
 
-Además lista los recordatorios pendientes («¿qué recordatorios tengo?») y los cancela por número
-o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
+Además lista los recordatorios pendientes («¿qué recordatorios tengo?»), o solo los de un día
+(«¿qué tengo mañana?», «¿tengo algo el viernes?», «¿qué hay el 5 de diciembre?»), y los cancela
+por número o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
 encajan, pregunta cuál.
+
+También mueve uno que ya existe: «pasa el de regar a las 10», «retrasa el de vacunar media
+hora», «adelántalo una hora», «mueve el 14 al viernes». Pregunta antes («¿Muevo "regar" de las
+09:00 a las 10:00?»). Brain no tiene «modificar», así que tras el sí **crea el nuevo y, solo si
+eso sale bien, cancela el viejo**: si fallara la creación, el viejo sigue como estaba.
 
 En los dos agentes, «salir», «cancelar» o «terminar» cierran la conversación en cualquier
 momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que cambiar.
 
 Brain elige el agente con la primera frase y no lo cambia hasta que la conversación se
 cierra. Si al agente de pienso le piden un recordatorio, cierra él y pide repetir la frase,
-que ya va a Recordatorios; si había un pedido a medias, antes pregunta si lo deja.
+que ya va a Recordatorios; si había un pedido a medias, antes pregunta si lo deja. Al revés
+igual: si a Recordatorios le piden pienso («quiero pedir 5000 kilos de pienso»), cierra y pide
+repetir la frase (si hay un recordatorio a medias, antes pregunta si lo deja). «Recuérdame
+pedir pienso mañana» sí es un recordatorio.
+
+En el resumen de Recordatorios, solo un «sí» crea. Una frase que no cambia nada («te paso el
+plomo por whatsapp», dicha a otra persona) no toca el recordatorio: el agente dice que no la
+ha entendido y repite el resumen.
 
 ## Qué hay en cada carpeta
 

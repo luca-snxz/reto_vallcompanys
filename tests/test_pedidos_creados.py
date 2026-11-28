@@ -31,7 +31,7 @@ class PedidosCreadosSeRecuerdanTest(unittest.TestCase):
 
         r = self.turno(brain, "vale, ese mismo", "PP_CONFIRM", validado, r["agent_state"])
         self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "PP_CONFIRM")
-        self.assertTrue(r["reply"].startswith("Ya está creado el pedido 31."), r["reply"])
+        self.assertTrue(r["reply"].startswith("[CONFIRMA] Ya está creado el pedido 31."), r["reply"])
 
         r = self.confirmar(brain, r)
         self.assertEqual([c["pedido_id"] for c in brain.creados], [31, 32])  # el 31 no se repite

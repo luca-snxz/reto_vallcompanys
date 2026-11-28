@@ -10,6 +10,74 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Tarjetas del reloj (rama `hector-ux-reloj`)
+- Quién: RecklessCat55 (Héctor, vía Claude)
+- Decisión:
+  - `reply` puede empezar por una etiqueta: `[INFO]`, `[ELIGE]`, `[CONFIRMA]`, `[OK]` o `[ERROR]`.
+    `watch_ui.cpp` la quita y pinta la respuesta como tarjeta a todo el ancho, con una banda
+    de color, icono y palabra (INFO, ELIGE, BORRADOR, HECHO, REVISA). Sin etiqueta, o con una
+    desconocida, se ve la burbuja de siempre.
+  - `voice_reply` nunca lleva la etiqueta, y tampoco se guarda en `Message_text` del estado:
+    la pone `build_result()`. Así el LLM no la ve ni la copia.
+  - Cada agente elige la tarjeta en `set_message(texto, voz, tarjeta)`. Helper común:
+    `PedidoPienso/tarjetas.py` (Recordatorios lo importa de ahí). En Recordatorios, si no se
+    dice ninguna y el estado es `REM_CONFIRM`, sale `[CONFIRMA]`.
+  - En el reloj, los kilos se enseñan con punto de miles («10.000 kg»; solo cifras seguidas de
+    «kg») y la barra de reposo dice «Pulsa y suelta BOOT» (mantener BOOT sube el volumen).
+  - Textos: lotes con fecha de entrada («02 (entró 12/09/2025) o 03 (…)»), «¿qué llevo?» repite
+    el resumen, se entienden «d'acord», «endavant», «vinga», «sortir», «prou», «deixa-ho», y el
+    resumen de un recordatorio lleva el día de la semana («dom 29/11/2026»).
+- Por qué: investigación UX del reloj para granjeros (vista cansada, guantes, ruido, catalán).
+  [Documento](https://claude.ai/artifact/D2jMquEJoD98nJo7KEAm5P),
+  [pantallas](https://claude.ai/artifact/1uVNwZ8Z6Nxdfcc4m6jEXq) y maqueta en
+  `docs/maqueta/reloj.html`.
+- Se mantiene el tema claro de Luca en `watch_ui.cpp`: la investigación proponía fondo negro,
+  pero el tema claro ya está probado en el reloj. Si se quiere cambiar, lo decide Luca.
+- Afecta a: Luca (`PedidoPiensoAgent.py`, prompt, `watch_ui.cpp`), Eric (`ReminderAgent.py`).
+
+## 2026-11-28: Mover o posponer un recordatorio que ya existe (clave `PendienteMover`)
+- Quién: epl1185 (Eric, vía Claude)
+- Decisión:
+  - «Pasa el de regar a las 10», «retrasa el de vacunar media hora», «adelántalo una hora»,
+    «mueve el 14 al viernes». Lo reconoce el código (verbo de mover + cuál), no el LLM. Cuál:
+    por número o por texto; si encajan varios, pregunta «¿Cuál muevo?» (nunca elige él).
+  - Brain no tiene «modificar»: tras el «sí» se comprueba que el viejo sigue pendiente, se
+    **crea el nuevo** y **solo si se ha creado** se cancela el viejo. Si falla la creación no
+    se cancela nada (un «sí» lo reintenta); si falla la cancelación se avisa con los dos
+    números y no se reintenta (crearía un tercero).
+  - Clave nueva `PendienteMover` en `ModelParms`: id, texto, `scheduled_at` y tono del viejo,
+    y `Fecha` / `Hora` nuevas cuando ya se ha preguntado («¿Muevo…?», estado `REM_CONFIRM`,
+    `Validado` "Si"). Para elegir entre varios: `{"elegir": [ids], "frase"}`. `Reminder` se
+    queda vacío mientras se mueve. Sin estados nuevos.
+  - «A las 10» sin mañana/tarde: la más cercana a la hora que tenía (la pregunta enseña la
+    hora en 24 h). Lo que no se dice se queda: «al lunes» mantiene la hora; «a las 10», el día.
+  - «Cambia el de las 9 a las 10» con un recordatorio a medias es corregir ese, no mover otro
+    (y con verbo de cambio, «de las X a las Y» vale la Y).
+- Por qué: funcionalidad 3 de las ideas de mejora. Tests sin red en
+  `tests/test_recordatorios.py` (`TestMover`, con un Brain falso que apunta el orden).
+
+## 2026-11-28: Cambiar de agente desde Recordatorios, y el resumen solo cambia si se dice
+- Quién: epl1185 (Eric, vía Claude)
+- Decisión (R1 de `tools/escenarios.py`):
+  - Si la frase dicha a Recordatorios habla de pienso, piensos, «kilos de», granja o silo, y no
+    lleva recuérdame / avísame / alarma / recordatorio (ni es «cancela el de…» o habla del
+    texto del aviso), el código cierra la conversación y pide repetir la frase para que Brain
+    la dé a PedidoPienso. Lo decide el código, no el LLM.
+  - Con un recordatorio a medias, antes pregunta «¿Lo dejo?». Misma clave que PedidoPienso:
+    `CambioAgente` en `ModelParms` guarda el estado de antes. «Sí» / «déjalo» / «salir» ->
+    cierra sin crear; «no» -> vuelve al estado de antes tal cual (también al resumen, y el
+    «sí» siguiente crea); otra cosa -> sigue el recordatorio con esa frase. Mientras pregunta
+    el estado es `REM_CAPTURE`: un «sí» a «¿Lo dejo?» nunca crea.
+- Decisión (R6): en `REM_CONFIRM`, una frase sin fecha, hora, tono ni cambio de texto claro
+  («que diga…», «cambia el texto…», «mejor…», «recuérdame…») no toca el recordatorio
+  validado, aunque el LLM lo cambie: se repite el resumen con «No te he entendido.». Y solo
+  un «sí» reconocido por el código crea (antes bastaba con que el LLM propusiera
+  `REM_CREATE` si el recordatorio no cambiaba). Se aceptan más formas de decir que sí
+  («ponlo», «genial», «pues sí», «me parece bien»).
+- Por qué: los dos fallaban con el LLM real (`tools/escenarios.py --filtro R`). Cada uno tiene
+  tests sin red que fallan sin el arreglo (`tests/test_recordatorios.py`, `TestOtroAgente` y
+  `TestResumenSinCambios`).
+
 ## 2026-11-28: Matching y errores de la voz del reloj real (`matching.py`)
 - Quién: luca-snxz (vía Claude), sobre el módulo de RecklessCat55 (Héctor)
 - Decisión (solo `PedidoPienso/matching.py`, mismo contrato `ok|varios|ninguno`):
