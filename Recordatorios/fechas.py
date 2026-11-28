@@ -350,6 +350,23 @@ def minutos_relativos(texto_normalizado):
     return _cantidad(m.group("minutos"))
 
 
+RE_DIA_EXPLICITO = re.compile(
+    r"\b(?:manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b"
+)
+
+
+def dia_explicito(texto_normalizado, texto_original=""):
+    """True si el usuario nombra un día concreto: «mañana», «el viernes», «el 5 de
+    diciembre», «20/08», «el día 12». «De la mañana» / «por la mañana» no cuentan."""
+    sin_franja = RE_FRANJA_FRASE.sub(" ", texto_normalizado)
+    return bool(
+        RE_DIA_EXPLICITO.search(sin_franja)
+        or mes_dicho(sin_franja)
+        or RE_FECHA_NUMERICA.search(texto_original or "")
+        or dia_sin_mes(texto_normalizado, texto_original)
+    )
+
+
 def sumar_minutos(ahora, minutos):
     """`ahora` + `minutos`, a minuto exacto y siempre en el futuro.
     (A las 15:48:30, «en 10 minutos» -> 15:58; «en 1 minuto» -> 15:49 y no 15:48.)"""

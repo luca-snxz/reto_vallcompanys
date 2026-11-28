@@ -254,7 +254,11 @@ class ReminderAgent:
             return
 
         # «en 10 minutos», «dentro de 2 horas»: lo calcula el código desde ahora (no el LLM).
+        # Salvo que sea parte del mensaje («mañana a las 8 que el camión llega en una hora»):
+        # entonces manda la hora que el usuario dijo.
         minutos = fechas.minutos_relativos(texto)
+        if minutos is not None and self.relativo_es_parte_del_mensaje(reminder, texto):
+            minutos = None
         if minutos is not None:
             instante = fechas.sumar_minutos(self.ahora(), minutos)
             reminder["Fecha"] = instante.strftime(fechas.FORMATO_FECHA)
@@ -317,6 +321,20 @@ class ReminderAgent:
             self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
             return
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
+
+    @staticmethod
+    def relativo_es_parte_del_mensaje(reminder, texto):
+        """True si «en una hora» NO es cuándo debe sonar, sino parte de lo que dice el aviso.
+
+        - La expresión está dentro del Texto que ha extraído el LLM («el camión llega en una
+          hora»), o
+        - el usuario ha dicho además una hora concreta («a las 8», «a las 7 de la tarde»), o
+        - ha nombrado un día concreto («mañana», «el viernes», «el 5 de diciembre»).
+        En esos casos manda la fecha y hora explícitas, no «ahora + X».
+        """
+        en_texto = fechas.minutos_relativos(normalizar_frase(reminder.get("Texto"))) is not None
+        hora_explicita = fechas.hora_dicha(texto) is not None
+        return en_texto or hora_explicita or fechas.dia_explicito(texto, texto)
 
     def gestionar_cancelacion(self, prev_estado, llm_estado, texto):
         """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.

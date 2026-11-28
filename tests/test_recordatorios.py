@@ -837,6 +837,62 @@ class TestTiempoRelativo(unittest.TestCase):
         self.assertEqual(estado(r2), "REM_CONFIRM")
         self.assertEqual(r2["agent_state"]["ModelParms"]["Reminder"]["Hora"], "12:30")
 
+    def test_relativo_dentro_del_mensaje_no_cambia_la_hora(self):
+        # Casos reales de Eric con el LLM real (AHORA = 28/11 12:00).
+        # 1) «mañana a las 8»: la hora la dice el usuario -> pregunta mañana/tarde, no 13:00.
+        r, _ = turno("recuérdame mañana a las 8 que el camión llega en una hora",
+                     llm(texto="que el camión llega en una hora", fecha="29-11-2026", hora="08:00"))
+        self.assertIn("¿A las 8 de la mañana o de la tarde?", r["reply"])
+        r2, _ = turno("de la mañana", llm(texto="que el camión llega en una hora", fecha="29-11-2026"),
+                      r["agent_state"])
+        rem = r2["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Fecha"], rem["Hora"]), ("29-11-2026", "08:00"))
+        self.assertEqual(rem["Texto"], "que el camión llega en una hora")
+        # 2) «a las 7 de la tarde … en 10 minutos» -> 19:00, no 12:10.
+        r, _ = turno("avísame a las 7 de la tarde que saque el pan en 10 minutos",
+                     llm(texto="saque el pan en 10 minutos", fecha="28-11-2026", hora="19:00"))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Fecha"], rem["Hora"]), ("28-11-2026", "19:00"))
+        # 3) «el viernes a las 9 de la mañana … en media hora» -> 04/12 09:00, no 12:30.
+        r, _ = turno("recuérdame el viernes a las 9 de la mañana que tengo que estar en el "
+                     "veterinario en media hora",
+                     llm(texto="tengo que estar en el veterinario en media hora",
+                         fecha="04-12-2026", hora="09:00"))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Fecha"], rem["Hora"]), ("04-12-2026", "09:00"))
+        self.assertEqual(estado(r), "REM_CONFIRM")
+
+    def test_relativo_en_el_texto_aunque_no_diga_hora(self):
+        # Sin hora explícita, pero «en una hora» es parte del mensaje: manda lo del LLM.
+        r, _ = turno("recuérdame mañana que el camión llega en una hora",
+                     llm(texto="que el camión llega en una hora", fecha="29-11-2026"))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Fecha"], rem["Hora"]), ("29-11-2026", ""))
+        self.assertIn("¿A qué hora?", r["reply"])
+
+    def test_dia_explicito_manda_aunque_el_llm_quite_el_relativo_del_texto(self):
+        # Con el LLM real: «mañana que el camión llega en una hora» -> el LLM dejó el texto
+        # en «que el camión llega» y el código ponía hoy 13:00. Si se nombra un día, manda el día.
+        r, _ = turno("recuérdame mañana que el camión llega en una hora",
+                     llm(texto="que el camión llega", fecha="29-11-2026", hora="13:00"))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual(rem["Fecha"], "29-11-2026")
+        n = fechas.quitar_acentos
+        for frase in ("mañana", "el viernes", "el 5 de diciembre", "20/08", "el dia 12",
+                      "pasado mañana"):
+            self.assertTrue(fechas.dia_explicito(n(frase), n(frase)), frase)
+        for frase in ("en 10 minutos", "a las 8 de la mañana", "por la mañana en una hora",
+                      "regar en media hora"):
+            self.assertFalse(fechas.dia_explicito(n(frase), n(frase)), frase)
+
+    def test_relativo_de_verdad_sigue_funcionando(self):
+        for frase, texto_llm, hora in (("recuérdame regar en 10 minutos", "regar", "12:10"),
+                                      ("avísame dentro de 2 horas", "", "14:00"),
+                                      ("recuérdame dar de comer a los cerdos en media hora",
+                                       "dar de comer a los cerdos", "12:30")):
+            r, _ = turno(frase, llm(texto=texto_llm, fecha="28-11-2026", hora="23:59"))
+            self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Hora"], hora, frase)
+
     def test_confirmar_crea_esa_hora(self):
         r1, _ = turno("recuérdame regar en 10 minutos", llm(texto="regar", fecha="28-11-2026", hora="12:10"))
         r2, brain = turno("sí", llm("REM_CREATE", "regar", "28-11-2026", "12:10"), r1["agent_state"])
