@@ -740,12 +740,23 @@ class ReminderAgent:
         """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.
 
         - Se había preguntado «¿Cancelo el #12…?» (`PendienteCancelar`):
+          otro número («vale, cancela el 13») -> se pregunta por ese, sin cancelar ninguno;
           «sí» -> se cancela; «no» -> no se toca nada; otra cosa -> flujo normal.
         - Se había preguntado «¿Cuál cancelo?» y responde un número -> se busca ese.
         """
         pendiente = self.prev_parms().get("PendienteCancelar")
         parms = self.chatGPTResponse["ModelParms"]
         if isinstance(pendiente, dict) and pendiente.get("id"):
+            otro = self.otro_numero_dicho(texto, str(pendiente["id"]))
+            if otro:
+                # F2-03 (#42): el «sí» de «vale, cancela el 13» no es para el #12 que se
+                # preguntó. Se busca el 13 y se pregunta por él (handle_cancel_state): solo se
+                # cancela lo que se ha preguntado. Va antes del «no»: «no, el 13» también es
+                # elegir otro.
+                parms["Reminder"] = self.prev_reminder()
+                self.cancelar_id = otro
+                self.set_estado("REM_CANCEL")
+                return True
             if self.es_negacion() and not RE_SALIR_PALABRA.search(texto):
                 parms["Reminder"] = self.prev_reminder()
                 # No REM_CANCEL: processResponse volvería a buscar qué cancelar.
@@ -770,6 +781,23 @@ class ReminderAgent:
             self.set_estado("REM_CANCEL")
             return True
         return False
+
+    def otro_numero_dicho(self, texto, preguntado):
+        """Número de OTRO recordatorio en la respuesta a «¿Cancelo el #12?», o None (F2-03).
+
+        - Con cifras lo lee el código («vale, cancela el 13», «sí, el número 13», «no, la 13»),
+          diga lo que diga el LLM.
+        - En palabras («vale, cancela el trece») vale el ReminderId del LLM.
+        - Sin ningún número dicho, el LLM no cuenta: un «sí» a secas es al que se preguntó.
+        """
+        dichos = consultas.numeros_dichos(texto)
+        otros = [n for n in dichos if n != preguntado]
+        if otros:
+            return otros[0]
+        del_llm = str(int(self.cancelar_id)) if self.cancelar_id else ""
+        if not dichos and del_llm and del_llm != preguntado and consultas.dice_numero_en_palabras(texto):
+            return del_llm
+        return None
 
     def resolver_franja(self, reminder):
         """Corrige `reminder["Hora"]` según mañana/tarde. Devuelve la hora pendiente
