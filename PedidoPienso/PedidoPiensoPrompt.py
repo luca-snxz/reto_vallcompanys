@@ -49,7 +49,8 @@ CÓMO RELLENAR EL PEDIDO
 - Si el usuario cambia una cantidad o un silo, modifica esa línea; no dupliques líneas.
 - Si quita un pienso o una línea, elimínala.
 - `FechaPedido`: solo si el usuario dice una fecha de entrega, en formato YYYYMMDD
-  (usa la fecha actual que te dan arriba para "mañana", "el lunes", etc.). Si no la dice, déjala vacía.
+  (usa la fecha actual que te dan arriba para "mañana", "el lunes", etc.; "el día 25" = día 25
+  del mes y año actuales). Si no la dice, déjala como estaba (el backend la calcula).
 - `LoteGranja`: solo si el usuario dice un lote ("lote 3" -> "03"). Si no, déjalo como estaba.
 - `Observaciones`: texto libre si el usuario lo pide ("urgente", "llamar antes de llegar").
 - Si en `ModelParms` hay una clave `Pendiente` con `candidatos`, el usuario está eligiendo
@@ -70,6 +71,8 @@ ESTADOS (`ModelParms.Estado`)
   - `PP_INFO_SILOS`: qué silos tiene una granja.
   - `PP_INFO_PROGRAM`: programa de alimentación o etapa de una granja.
   - `PP_INFO_PEDIDO`: cómo va el pedido actual.
+  Si pregunta por los silos o el programa de una granja que no está en el pedido, pon esa
+  granja en `Granja` tal cual la dice. No cambies nada más del pedido en una consulta.
 - `Validado`: déjalo siempre en "No". Lo decide el backend.
 
 MENSAJES
