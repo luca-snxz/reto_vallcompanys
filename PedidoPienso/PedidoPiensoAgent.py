@@ -1048,7 +1048,8 @@ class PedidoPiensoAgent:
         previo = self._pedido_prev()
         # Granja por la que pregunta: la que acaba de decir (el LLM la pone en el pedido) o la
         # del pedido en curso.
-        fuente = pedido if pedido and pedido.get("Granja") else previo
+        # (Copia del previo: _granja_de_consulta escribe en él y el pedido en curso no se toca.)
+        fuente = pedido if pedido and pedido.get("Granja") else copy.deepcopy(previo)
         if previo and self._tiene_datos(previo):
             # La consulta no cambia el pedido en curso: preguntar por los silos de la granja 9
             # a mitad de un pedido de la 0001 dejaba el pedido en la 0009 (auditoría, bug 2).
@@ -1112,7 +1113,17 @@ class PedidoPiensoAgent:
                              "No puedo consultarlo ahora.")
 
     def _granja_de_consulta(self, pedido):
-        """Código de la granja por la que pregunta (la del pedido en curso o la que acaba de decir)."""
+        """Código de la granja por la que pregunta (la que acaba de decir o la del pedido en curso)."""
+        # Primero la frase del usuario: con el LLM real, «qué silos tiene la granja 9» a mitad
+        # de un pedido de la 0002 llegaba con la 0002 en el pedido y enseñaba sus silos.
+        try:
+            dicha = _matching.resolver_granja(self.userMessageText, self._farms())
+        except Exception:
+            dicha = None
+        if dicha and dicha.get("estado") == "ok" and dicha.get("valor"):
+            if pedido is not None:
+                pedido["Granja"] = str(dicha["valor"])
+            return str(dicha["valor"])
         texto = (pedido or {}).get("Granja") or ""
         if not texto:
             return None

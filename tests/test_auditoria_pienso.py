@@ -138,6 +138,23 @@ class ConsultaNoCambiaElPedidoTest(unittest.TestCase):
         self.assertEqual(pedido_de(r)["Granja"], "0001")
         self.assertEqual(pedido_de(r)["LoteGranja"], "03")
 
+    def test_el_llm_no_pone_la_granja_consultada(self):
+        # Con el LLM real: deja el pedido como estaba (0001) y propone PP_INFO_SILOS.
+        brain = BrainTodas()
+        r = turno(brain, "5000 de CC-21 en el silo 1 de la granja 1", "PP_CAPTURE",
+                  [pedido("granja 1", ("CC-21", [(5000, "1")]))])
+        r = turno(brain, "que silos tiene la granja 9", "PP_INFO_SILOS", parms(r)["Pedido"], r["agent_state"])
+        self.assertIn("Los Olivos", r["reply"])
+        self.assertEqual(pedido_de(r)["Granja"], "0001")
+
+    def test_consulta_sin_granja_usa_la_del_pedido(self):
+        brain = BrainTodas()
+        r = turno(brain, "5000 de CC-21 en el silo 1 de la granja 1", "PP_CAPTURE",
+                  [pedido("granja 1", ("CC-21", [(5000, "1")]))])
+        r = turno(brain, "que silos tiene", "PP_INFO_SILOS", [], r["agent_state"])
+        self.assertIn("Los Almendros", r["reply"])
+        self.assertEqual(pedido_de(r)["Granja"], "0001")
+
     def test_sin_pedido_en_curso_la_granja_consultada_se_queda(self):
         brain = BrainTodas()
         r = turno(brain, "que silos tiene la granja 9", "PP_INFO_SILOS", [pedido("granja 9")])
