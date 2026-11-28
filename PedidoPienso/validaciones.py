@@ -62,19 +62,19 @@ def validar_kilos(pedido, maximo=KILOS_MAX_PEDIDO):
     total = 0
     lineas = list(iterar_lineas(pedido))
     if not lineas:
-        return ["El pedido no tiene lineas."]
+        return ["El pedido no tiene líneas."]
     for pienso, silo, kilos_original in lineas:
         kilos = a_kilos(kilos_original)
         if kilos is None or kilos <= 0:
-            errores.append(f"Kilos no validos para {pienso} en silo {silo}.")
+            errores.append(f"Kilos no válidos para {pienso} en silo {silo}.")
         else:
             total += kilos
     if errores:
         return errores
     if total < KILOS_MIN_PEDIDO:
-        errores.append(f"Total {total} kg. El minimo es {KILOS_MIN_PEDIDO} kg.")
+        errores.append(f"Total {total} kg. El mínimo es {KILOS_MIN_PEDIDO} kg.")
     elif maximo is not None and total > maximo:
-        errores.append(f"Total {total} kg. El maximo es {maximo} kg.")
+        errores.append(f"Total {total} kg. El máximo es {maximo} kg.")
     return errores
 
 
@@ -184,10 +184,10 @@ def validar_programa_engorde(pedido, rows, piensos):
             kilos_secundarios[pienso] = kilos_secundarios.get(pienso, 0) + (a_kilos(kilos_original) or 0)
             continue
         if etapa is None or etapa < actual:
-            errores.append(f"{pienso}: este pienso no esta disponible en la granja-etapa actual.")
+            errores.append(f"{pienso}: este pienso no está disponible en la etapa actual de la granja.")
             continue
         if etapa == ultima and pienso in medicados:
-            errores.append(f"{pienso} es medicado y no se permite en la ultima etapa.")
+            errores.append(f"{pienso} es medicado y no se permite en la última etapa.")
             continue
         kilos_etapa[etapa] = kilos_etapa.get(etapa, 0) + (a_kilos(kilos_original) or 0)
 
@@ -207,7 +207,7 @@ def validar_programa_engorde(pedido, rows, piensos):
         real = fila.get("Real") or 0
         if real + kilos_etapa[etapa] > maximo:
             quedan = max(0, math.floor(maximo - real))
-            errores.append(f"Etapa {etapa}: solo quedan {quedan} kg hasta el maximo.")
+            errores.append(f"Etapa {etapa}: solo quedan {quedan} kg hasta el máximo.")
 
     # Opcional 4: el secundario solo vale en su etapa (la actual) y hasta Prevista - Real.
     # Sus kilos no cuentan para el maximo de la etapa del principal (duda en docs/PLAN.md).
@@ -246,14 +246,14 @@ def validar_lote(lote_pedido, lots):
     """Regla 4: devuelve (lote, errores, pregunta, candidatos). Nunca elige entre varios."""
     activos = [str(l.get("Lote")).strip() for l in lots or [] if l.get("Estado") is True]
     if not activos:
-        return "", ["La granja no tiene ningun lote activo."], None, []
+        return "", ["La granja no tiene ningún lote activo."], None, []
     elegido = next((a for a in activos if lote_pedido and _mismo_lote(lote_pedido, a)), None)
     if elegido:
         return elegido, [], None, []  # siempre con el codigo oficial ('03', no '3')
-    errores = [f"El lote {lote_pedido} no esta activo."] if lote_pedido else []
+    errores = [f"El lote {lote_pedido} no está activo."] if lote_pedido else []
     if len(activos) == 1:
         return ("", errores, None, []) if lote_pedido else (activos[0], [], None, [])
-    pregunta = f"Hay {len(activos)} lotes activos: {', '.join(activos)}. Cual quieres?"
+    pregunta = f"Hay {len(activos)} lotes activos: {', '.join(activos)}. ¿Cuál quieres?"
     return "", errores, pregunta, activos
 
 
@@ -295,7 +295,7 @@ def validar_pedido(pedido, brain_api, dividir=False):
         errores.append(f"La granja {granja} no existe." if status == 404 else ERROR_BRAIN)
         return resultado
     if not farm or not farm.get("Vigente"):
-        errores.append(f"La granja {granja} no esta vigente.")
+        errores.append(f"La granja {granja} no está vigente.")
         return resultado
 
     try:
@@ -323,7 +323,7 @@ def validar_pedido(pedido, brain_api, dividir=False):
                 elif tipo == "ENGORDE":
                     errores.extend(validar_programa_engorde(pedido, rows, piensos))
                 else:
-                    errores.append(f"Tipo de granja desconocido: {tipo or 'vacio'}.")
+                    errores.append(f"Tipo de granja desconocido: {tipo or 'vacío'}.")
     except Exception:
         errores.append(ERROR_BRAIN)
 
@@ -355,7 +355,7 @@ def _dividir(resultado, programa=None):
         return
     trozos = opcionales.dividir_pedido(pedido, KILOS_MAX_PEDIDO, KILOS_MIN_PEDIDO)
     if len(trozos) < 2 or any(validar_kilos(trozo) for trozo in trozos):
-        resultado["errores"].append(f"Total {total} kg. El maximo es {KILOS_MAX_PEDIDO} kg.")
+        resultado["errores"].append(f"Total {total} kg. El máximo es {KILOS_MAX_PEDIDO} kg.")
         resultado["ok"] = False
         return
     for trozo in trozos if programa else []:
@@ -363,7 +363,7 @@ def _dividir(resultado, programa=None):
         if errores:
             resultado["errores"].append(
                 f"Partido en {len(trozos)} pedidos, cada uno tiene que cumplir el programa "
-                f"por si solo. {errores[0]}"
+                f"por sí solo. {errores[0]}"
             )
             resultado["ok"] = False
             return

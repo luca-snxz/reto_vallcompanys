@@ -53,7 +53,7 @@ class TrozosCumplenEtapaTest(unittest.TestCase):
         r = validar_pedido(p, brain, dividir=True)
         self.assertFalse(r["ok"])
         self.assertEqual(r["pedidos"], [])
-        self.assertTrue(any("por si solo" in e and "Faltan" in e for e in r["errores"]), r["errores"])
+        self.assertTrue(any("por sí solo" in e and "Faltan" in e for e in r["errores"]), r["errores"])
 
 
 class TrozosIgualesTest(unittest.TestCase):

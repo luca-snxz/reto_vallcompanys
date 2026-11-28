@@ -147,13 +147,13 @@ class ValidarDividirTest(unittest.TestCase):
         p = pedido("0099", ("CC-31", [(4000, "1")]))
         r = validar_pedido(p, FakeBrain(sintetica()), dividir=True)
         self.assertFalse(r["ok"])
-        self.assertTrue(any("minimo" in e for e in r["errores"]), r["errores"])
+        self.assertTrue(any("mínimo" in e for e in r["errores"]), r["errores"])
 
     def test_sin_dividir_mas_de_27000_sigue_siendo_error(self):
         p = pedido("0099", ("CC-31", [(30000, "1")]))
         r = validar_pedido(p, FakeBrain(sintetica()))
         self.assertFalse(r["ok"])
-        self.assertIn("Total 30000 kg. El maximo es 27000 kg.", r["errores"])
+        self.assertIn("Total 30000 kg. El máximo es 27000 kg.", r["errores"])
         self.assertNotIn("pedidos", r)
 
 
