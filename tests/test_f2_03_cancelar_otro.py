@@ -143,5 +143,53 @@ class CancelarOtroNumeroTest(unittest.TestCase):
                     self.assertNotEqual(pendiente_cancelar(r2), "12", f"{frase!r} (LLM: {rid!r})")
 
 
+class SoloConfirmaElUsuarioTest(unittest.TestCase):
+    """Visto probando F2-03 con el LLM real: tras «¿Cancelo el #101?», «¿el 101 es el de regar?»
+    canceló el #101 (2 de 2), porque el LLM devolvía REM_CANCEL con ese número y eso bastaba.
+    Ahora confirma el código con las palabras del usuario: un «sí» o una orden de cancelarlo."""
+
+    def preguntar_por_el_12(self):
+        brain = FakeBrain(pendientes=[REGAR, ALARMA, VACUNAR])
+        r1, brain = turno("cancela el recordatorio 12", respuesta_cancel("12"), None, brain)
+        self.assertIn("¿Cancelo el #12", r1["reply"])
+        return r1, brain
+
+    def test_una_pregunta_no_cancela_aunque_el_llm_diga_rem_cancel(self):
+        for frase in ("¿el 12 es el de regar?", "el 12 cuál era", "¿y el 12 a qué hora es?", "el 12"):
+            with self.subTest(frase=frase):
+                r1, brain = self.preguntar_por_el_12()
+                r2, brain = turno(frase, respuesta_cancel("12"), r1["agent_state"], brain)
+                self.assertEqual(brain.cancelados, [], frase)
+                # Se vuelve a preguntar por el mismo: con un «sí» después, sí se cancela.
+                self.assertIn("¿Cancelo el #12", r2["reply"], frase)
+                turno("sí", respuesta_cancel(""), r2["agent_state"], brain)
+                self.assertEqual(brain.cancelados, ["12"], frase)
+
+    def test_orden_de_cancelar_ese_cancela(self):
+        for frase in ("bórralo", "quítalo", "elimínalo", "bórralo ya", "cancela el 12", "borra ese",
+                      "venga, bórralo"):
+            for rid in ("", "12"):
+                with self.subTest(frase=frase, llm=rid):
+                    r1, brain = self.preguntar_por_el_12()
+                    turno(frase, respuesta_cancel(rid), r1["agent_state"], brain)
+                    self.assertEqual(brain.cancelados, ["12"], f"{frase!r} (LLM: {rid!r})")
+
+    def test_cancelar_a_secas_sigue_siendo_salir(self):
+        # Regla 6: «cancelar» o «cancélalo» a secas es salir; no se cancela nada.
+        for frase in ("cancela", "cancelar", "cancélalo"):
+            with self.subTest(frase=frase):
+                r1, brain = self.preguntar_por_el_12()
+                r2, brain = turno(frase, llm("REM_EXIT"), r1["agent_state"], brain)
+                self.assertEqual(brain.cancelados, [], frase)
+                self.assertTrue(r2["delete_conversation"], frase)
+
+    def test_un_no_con_orden_no_cancela(self):
+        for frase in ("no, bórralo no", "no lo borres"):
+            with self.subTest(frase=frase):
+                r1, brain = self.preguntar_por_el_12()
+                turno(frase, respuesta_cancel("12"), r1["agent_state"], brain)
+                self.assertEqual(brain.cancelados, [], frase)
+
+
 if __name__ == "__main__":
     unittest.main()

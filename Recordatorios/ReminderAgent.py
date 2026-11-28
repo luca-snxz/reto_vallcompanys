@@ -48,6 +48,12 @@ RE_CANCELAR_UNO = re.compile(
     r"\b(?:cancela|cancelar|cancelame|anula|anular|borra|borrar|quita|quitar|elimina|eliminar)\w*\b"
     r".*\b(?:recordatorio|recordatorios|alarma|aviso|numero|el de|la de|lo de)\b"
 )
+# Respuesta a «¿Cancelo el #12?» que manda cancelar ESE: «bórralo», «quítalo ya», «borra ese»,
+# «cancela el 12». Lo reconoce el código: que el LLM diga REM_CANCEL no basta (F2-03).
+RE_ORDEN_CANCELAR = re.compile(
+    r"^(?:cancela|borra|quita|elimina|anula)(?:lo|la|melo|mela)?"
+    r"(?:\s+(?:ese|esa|eso|este|esta|ya|tambien|por favor|(?:(?:el|la)\s+)?(?:numero\s+)?\d+))*$"
+)
 # «Cancela ESTE recordatorio» mientras se está creando uno: es no crearlo (salir), no
 # buscar uno ya creado para cancelarlo (auditoría).
 RE_ESTE_RECORDATORIO = re.compile(
@@ -439,7 +445,7 @@ class ReminderAgent:
         # Funcionalidad 3: mover uno que ya existe. Lo reconoce el código, no el LLM.
         if self.gestionar_mover(texto, self.cancelar_id):
             return
-        if self.gestionar_cancelacion(prev_estado, llm_estado, texto):
+        if self.gestionar_cancelacion(prev_estado, texto):
             return
         previo = self.prev_reminder()
         creando = prev_estado in ("REM_CAPTURE", "REM_CONFIRM") and bool(
@@ -736,12 +742,14 @@ class ReminderAgent:
             return True
         return False
 
-    def gestionar_cancelacion(self, prev_estado, llm_estado, texto):
+    def gestionar_cancelacion(self, prev_estado, texto):
         """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.
 
         - Se había preguntado «¿Cancelo el #12…?» (`PendienteCancelar`):
           otro número («vale, cancela el 13») -> se pregunta por ese, sin cancelar ninguno;
-          «sí» -> se cancela; «no» -> no se toca nada; otra cosa -> flujo normal.
+          «sí» o una orden de cancelarlo («bórralo») -> se cancela; «no» -> no se toca nada;
+          otra cosa -> flujo normal (una pregunta como «¿el 12 es el de regar?» vuelve a
+          preguntar por el 12). Lo que proponga el LLM nunca cancela por sí solo.
         - Se había preguntado «¿Cuál cancelo?» y responde un número -> se busca ese.
         """
         pendiente = self.prev_parms().get("PendienteCancelar")
@@ -764,10 +772,9 @@ class ReminderAgent:
                 self.set_estado("REM_CAPTURE" if a_medias else "REM_WAITING_REQUEST")
                 self.set_message("Vale, no cancelo nada." + a_medias)
                 return True
-            if self.es_afirmacion() or (
-                llm_estado == "REM_CANCEL" and self.cancelar_id == str(pendiente["id"])
-                and not RE_CANCELAR_UNO.search(texto)
-            ):
+            # Solo con las palabras del usuario. Antes también valía que el LLM devolviera
+            # REM_CANCEL con ese número, y «¿el 12 es el de regar?» cancelaba el 12 sin un «sí».
+            if self.es_afirmacion() or (not self.es_negacion() and self.ordena_cancelarlo(texto)):
                 parms["Reminder"] = self.prev_reminder()
                 parms["PendienteCancelar"] = pendiente
                 self.set_estado("REM_CANCEL", validado=True)
@@ -781,6 +788,13 @@ class ReminderAgent:
             self.set_estado("REM_CANCEL")
             return True
         return False
+
+    def ordena_cancelarlo(self, texto):
+        """«Bórralo», «quítalo ya», «cancela el 12» tras «¿Cancelo el #12?». Otro número ya se
+        ha descartado antes. «Cancela» o «cancélalo» a secas siguen siendo salir (regla 6)."""
+        if self.es_salida() or re.fullmatch(r"cancela\w*", texto):
+            return False
+        return bool(RE_ORDEN_CANCELAR.match(texto))
 
     def otro_numero_dicho(self, texto, preguntado):
         """Número de OTRO recordatorio en la respuesta a «¿Cancelo el #12?», o None (F2-03).
