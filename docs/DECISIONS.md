@@ -53,6 +53,27 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   tests sin red que fallan sin el arreglo (`tests/test_recordatorios.py`, `TestOtroAgente` y
   `TestResumenSinCambios`).
 
+## 2026-11-28: Matching y errores de la voz del reloj real (`matching.py`)
+- Quién: luca-snxz (vía Claude), sobre el módulo de RecklessCat55 (Héctor)
+- Decisión (solo `PedidoPienso/matching.py`, mismo contrato `ok|varios|ninguno`):
+  - **Granja:** si solo decide el número y la frase trae otro número que no es de ninguna
+    granja («34.300 germans jakesa colomé cb número 2»), sale `varios` con la 0002 para que el
+    agente pregunte (regla 7). Los números seguidos de «kilos», «kg», «mil», «toneladas» son
+    cantidades y no cuentan como código («granja 9 con seis mil kilos» ya no ofrece la 0006).
+  - El punto de los miles se quita en todos los resolvers: «34.300» es 34300, no 34 y 300.
+  - **Silo:** «siglo» vale como «silo», y tras silo/siglo se leen números romanos
+    («siglo XIII» = 13, que en la 0002 no existe). Un romano solo («II», «el XIII») también
+    vale, porque el LLM a veces quita el «siglo». Dentro de otra frase no («lo que vi»).
+  - **Pienso:** la voz cambia «CC» por «GC» («GC 31», «ge ce veintiuno»): se corrige a CC-xx
+    (igual GM → CM, GL → CL), pero siempre como `varios` para que el usuario lo confirme.
+  - **Pienso con alternativa:** «GC 33, si es que hay, si no, 31»: si lo primero existe, es
+    ese; si no existe, se propone la alternativa (CC-31) como `varios`, nunca `ok`.
+- Por qué: fallos vistos en los registros del reloj real. Tests en `tests/test_matching.py`
+  (`VozRelojTest`), que fallan con el código anterior.
+- Ojo: con el LLM real (`tools/chat.py`) el campo `Pienso` llega como «GC 33» sin el
+  «si no, 31», y la granja como «germans jakesa colomé» sin el número. El matching ya lo
+  entiende si le llega la frase entera; que llegue depende del prompt o del agente.
+
 ## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
 - Quién: luca-snxz (Luca, vía Claude)
 - Contexto: en el reloj, «quiero poner un recordatorio» dicho a PedidoPienso seguía con el
