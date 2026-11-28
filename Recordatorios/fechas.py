@@ -60,9 +60,18 @@ def _crear_fecha(anio, mes, dia):
         return None
 
 
+def hora_fin_de_dia(valor):
+    """'24:00' / '24:30' = las 12 (y media) de la noche al final del día indicado.
+
+    Devuelve la hora del día siguiente ('00:00', '00:30'), o None si no es una de esas.
+    """
+    m = re.fullmatch(r"24(?:[:.h]([0-5]\d)(?::00)?)?h?", quitar_acentos(valor).replace(" ", ""))
+    return f"00:{m.group(1) or '00'}" if m else None
+
+
 def es_medianoche_fin_de_dia(valor):
     """'24:00' = las 12 de la noche al final del día indicado (00:00 del día siguiente)."""
-    return bool(re.fullmatch(r"24(?:[:.h]00(?::00)?)?h?", quitar_acentos(valor).replace(" ", "")))
+    return hora_fin_de_dia(valor) is not None
 
 
 def parse_hora(valor):
@@ -128,9 +137,21 @@ RE_PM_RESPUESTA = re.compile(r"\b(?:tarde|noche|mediodia|p ?m)\b")
 RE_AM_RESPUESTA = re.compile(r"\b(?:manana|madrugada|temprano|a ?m)\b")
 # Mensaje que SOLO responde a la franja (no trae ninguna fecha nueva).
 RE_SOLO_FRANJA = re.compile(
-    r"^(?:(?:pues|es|son|seria|sera) )?(?:a las? \S+ )?(?:de |por )?(?:la )?"
-    r"(?:manana|tarde|noche|madrugada|mediodia|a ?m|p ?m)(?: por favor)?$"
+    r"^(?:(?:pues|es|son|seria|sera) )?(?:a las? \S+ )?(?:de |por |del |al |a )?(?:la )?"
+    r"(?:manana|tarde|noche|madrugada|mediodia|medianoche|a ?m|p ?m)(?: por favor)?$"
 )
+
+# Las 12: ¿mediodía o medianoche? («las 12 de la mañana» y «de la tarde» son el mediodía).
+# «De la noche» = medianoche al final de ese día (como «el viernes a las 12 de la noche» =
+# sábado 00:00); «de la madrugada» = las 00:00 de ese mismo día.
+RE_12_NOCHE_ESTRICTA = re.compile(r"\bmedianoche\b|\b(?:de la|por la|esta) noche\b|\bde noche\b")
+RE_12_MADRUGADA_ESTRICTA = re.compile(r"\bmadrugada\b")
+RE_12_MEDIODIA_ESTRICTA = re.compile(r"\bmediodia\b|\b(?:de la|por la|esta) (?:manana|tarde)\b|\bp ?m\b")
+RE_12_NOCHE_RESPUESTA = re.compile(r"\b(?:noche|medianoche)\b")
+RE_12_MADRUGADA_RESPUESTA = RE_12_MADRUGADA_ESTRICTA
+RE_12_MEDIODIA_RESPUESTA = re.compile(r"\b(?:mediodia|dia|manana|tarde|p ?m)\b")
+# Hora que da cada franja de las 12 ('24:MM' lo pasa validateReminder al día siguiente).
+HORAS_12 = {"mediodia": 12, "noche": 24, "madrugada": 0}
 
 
 def horas_dichas(texto):
@@ -198,8 +219,46 @@ def varias_horas(texto):
 
 
 def es_hora_ambigua(hora):
-    """1..11 puede ser de mañana o de tarde. 0, 12 y 13..23 no son ambiguas."""
-    return hora is not None and 1 <= hora <= 11
+    """1..11 puede ser de mañana o de tarde; 12, del mediodía o de la noche.
+    0 y 13..23 no son ambiguas."""
+    return hora is not None and 1 <= hora <= 12
+
+
+def franja_12(texto, estricta=True):
+    """'mediodia', 'noche', 'madrugada' o None para «las 12» según el texto normalizado."""
+    if estricta:
+        patrones = (("noche", RE_12_NOCHE_ESTRICTA), ("madrugada", RE_12_MADRUGADA_ESTRICTA),
+                    ("mediodia", RE_12_MEDIODIA_ESTRICTA))
+    else:
+        patrones = (("noche", RE_12_NOCHE_RESPUESTA), ("madrugada", RE_12_MADRUGADA_RESPUESTA),
+                    ("mediodia", RE_12_MEDIODIA_RESPUESTA))
+    for valor, patron in patrones:
+        if patron.search(texto):
+            return valor
+    return None
+
+
+def franja_para(base, texto, estricta=True):
+    """Franja de `base` (12h, time o 'HH:MM'): las 12 (base 0:MM) van con mediodía/noche,
+    el resto con mañana/tarde."""
+    t = parse_hora(base) if isinstance(base, str) else base
+    if t is not None and t.hour == 0:
+        return franja_12(texto, estricta)
+    valor = franja(texto, estricta)
+    # «las 2 de la noche» son las 02:00 (de madrugada), no las 14:00; «las 10 de la noche»
+    # sí son las 22:00.
+    if (valor == "pm" and t is not None and 1 <= t.hour <= 5
+            and re.search(r"\bnoche\b", texto) and not re.search(r"\b(?:tarde|mediodia)\b", texto)):
+        return "am"
+    return valor
+
+
+def pregunta_franja(base):
+    """'¿A las 2 de la mañana o de la tarde?' o '¿A las 12 del mediodía o de la noche?'."""
+    t = parse_hora(base) if isinstance(base, str) else base
+    if t.hour == 0:
+        return f"¿A las {hora_hablada(t)} del mediodía o de la noche?"
+    return f"¿A las {hora_hablada(t)} de la mañana o de la tarde?"
 
 
 def franja(texto, estricta=True):
@@ -232,8 +291,11 @@ def base_12h(hora_llm, hora_texto):
 
 
 def aplicar_franja(base, franja_valor):
-    """`base` en 12h (time o 'HH:MM') + 'am'/'pm' -> 'HH:MM' en 24h."""
+    """`base` en 12h (time o 'HH:MM') + 'am'/'pm' -> 'HH:MM' en 24h.
+    Las 12 con 'mediodia' / 'noche' / 'madrugada' -> '12:MM' / '24:MM' / '00:MM'."""
     t = parse_hora(base) if isinstance(base, str) else base
+    if franja_valor in HORAS_12:
+        return f"{HORAS_12[franja_valor]:02d}:{t.minute:02d}"
     hora = t.hour % 12 + (12 if franja_valor == "pm" else 0)
     return time(hora, t.minute).strftime(FORMATO_HORA)
 

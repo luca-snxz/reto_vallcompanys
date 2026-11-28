@@ -319,8 +319,8 @@ class TestFranjaHoraria(unittest.TestCase):
         self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Hora"], "14:00")
 
     def test_horas_no_ambiguas_no_preguntan(self):
-        for frase, hora in (("a las 14", "14:00"), ("a las 21", "21:00"), ("a las 12", "12:00"),
-                            ("a las 9 de la noche", "21:00")):
+        for frase, hora in (("a las 14", "14:00"), ("a las 21", "21:00"),
+                            ("a las 12 del mediodía", "12:00"), ("a las 9 de la noche", "21:00")):
             r, _ = turno(f"regar el 20 de agosto de 2027 {frase}",
                          llm(texto="regar", fecha="20-08-2027", hora=hora))
             self.assertEqual(estado(r), "REM_CONFIRM", frase)
@@ -922,6 +922,114 @@ class TestTextoParaReloj(unittest.TestCase):
         r, _ = turno("hola", llm("REM_WAITING_REQUEST", msg="Di «salir» para terminar."))
         self.assertIn('"salir"', r["reply"])
         self.sin_comillas_latinas(r)
+
+
+class TestLasDoce(unittest.TestCase):
+    """«A las 12» sin más: ¿del mediodía o de la noche? (AHORA = sábado 28/11/2026 12:00)."""
+
+    def preguntar(self, frase="recuérdame comer el 20 de diciembre a las 12", hora_llm="12:00",
+                  fecha="20-12-2026"):
+        r, _ = turno(frase, llm(texto="comer", fecha=fecha, hora=hora_llm))
+        self.assertEqual(estado(r), "REM_CAPTURE")
+        return r
+
+    def rem(self, r):
+        return r["agent_state"]["ModelParms"]["Reminder"]
+
+    def test_helpers(self):
+        self.assertEqual(fechas.hora_fin_de_dia("24:00"), "00:00")
+        self.assertEqual(fechas.hora_fin_de_dia("24:30"), "00:30")
+        self.assertIsNone(fechas.hora_fin_de_dia("23:30"))
+        self.assertEqual(fechas.franja_12("a las 12 de la noche"), "noche")
+        self.assertEqual(fechas.franja_12("a las 12 del mediodia"), "mediodia")
+        self.assertEqual(fechas.franja_12("a las 12 de la manana"), "mediodia")
+        self.assertIsNone(fechas.franja_12("manana a las 12"))  # «mañana» suelto es el día
+        self.assertEqual(fechas.aplicar_franja("00:30", "noche"), "24:30")
+        self.assertEqual(fechas.aplicar_franja("00:30", "mediodia"), "12:30")
+
+    def test_pregunta_mediodia_o_noche(self):
+        r = self.preguntar()
+        self.assertEqual(r["reply"], "¿A las 12 del mediodía o de la noche?")
+        self.assertEqual(r["agent_state"]["ModelParms"]["PendienteHora"], "00:00")
+        self.assertEqual(self.rem(r)["Hora"], "")
+        self.assertEqual(r["agent_state"]["ModelParms"]["Validado"], "No")
+
+    def test_del_mediodia(self):
+        r1 = self.preguntar()
+        for respuesta in ("del mediodía", "al mediodía", "de la mañana", "de día"):
+            r2, _ = turno(respuesta, llm(texto="comer", fecha="20-12-2026", hora="12:00"), r1["agent_state"])
+            self.assertEqual(estado(r2), "REM_CONFIRM", respuesta)
+            self.assertEqual((self.rem(r2)["Fecha"], self.rem(r2)["Hora"]), ("20-12-2026", "12:00"), respuesta)
+
+    def test_de_la_noche_es_el_final_de_ese_dia(self):
+        r1 = self.preguntar()
+        for respuesta in ("de la noche", "a medianoche", "por la noche"):
+            r2, _ = turno(respuesta, llm(texto="comer", fecha="20-12-2026", hora="24:00"), r1["agent_state"])
+            self.assertEqual(estado(r2), "REM_CONFIRM", respuesta)
+            self.assertEqual((self.rem(r2)["Fecha"], self.rem(r2)["Hora"]), ("21-12-2026", "00:00"), respuesta)
+
+    def test_la_respuesta_no_cambia_el_dia(self):
+        # El LLM confunde «de la noche» con otro día: manda la fecha que ya había.
+        r1 = self.preguntar()
+        r2, _ = turno("de la noche", llm(texto="comer", fecha="28-11-2026", hora="24:00"), r1["agent_state"])
+        self.assertEqual((self.rem(r2)["Fecha"], self.rem(r2)["Hora"]), ("21-12-2026", "00:00"))
+
+    def test_y_media_de_la_noche(self):
+        r1 = self.preguntar("recuérdame comer el 20 de diciembre a las 12 y media", "12:30")
+        self.assertEqual(r1["reply"], "¿A las 12:30 del mediodía o de la noche?")
+        r2, _ = turno("de la noche", llm(texto="comer", fecha="20-12-2026", hora="00:30"), r1["agent_state"])
+        self.assertEqual((self.rem(r2)["Fecha"], self.rem(r2)["Hora"]), ("21-12-2026", "00:30"))
+
+    def test_franja_dicha_no_pregunta(self):
+        casos = (("a las 12 de la mañana", "12:00", ("20-12-2026", "12:00")),
+                 ("a las 12 del mediodía", "12:00", ("20-12-2026", "12:00")),
+                 ("a las 12 de la noche", "00:00", ("21-12-2026", "00:00")),  # LLM pone 00:00
+                 ("a las 12 de la noche", "24:00", ("21-12-2026", "00:00")),
+                 ("a las 12 de la madrugada", "00:00", ("20-12-2026", "00:00")))
+        for frase, hora_llm, esperado in casos:
+            r, _ = turno(f"recuérdame comer el 20 de diciembre {frase}",
+                         llm(texto="comer", fecha="20-12-2026", hora=hora_llm))
+            self.assertEqual(estado(r), "REM_CONFIRM", frase)
+            self.assertEqual((self.rem(r)["Fecha"], self.rem(r)["Hora"]), esperado, frase)
+
+    def test_sin_dia_todavia(self):
+        # «a las 12» -> «de la noche» -> «el viernes»: final del viernes (sábado 00:00).
+        r1 = self.preguntar("recuérdame comer a las 12", fecha="")
+        r2, _ = turno("de la noche", llm(texto="comer"), r1["agent_state"])
+        self.assertEqual(r2["reply"], "¿Para qué día?")
+        self.assertEqual(self.rem(r2)["Hora"], "24:00")
+        r3, _ = turno("el viernes", llm(texto="comer", fecha="04-12-2026", hora="24:00"), r2["agent_state"])
+        self.assertEqual((self.rem(r3)["Fecha"], self.rem(r3)["Hora"]), ("05-12-2026", "00:00"))
+
+    def test_confirmar_crea_la_hora_buena(self):
+        r1 = self.preguntar()
+        r2, _ = turno("de la noche", llm(texto="comer", fecha="20-12-2026", hora="24:00"), r1["agent_state"])
+        for fecha_llm, hora_llm in (("21-12-2026", "00:00"), ("21-12-2026", "24:00"), ("20-12-2026", "24:00")):
+            r3, brain = turno("sí", llm("REM_CREATE", "comer", fecha_llm, hora_llm), r2["agent_state"])
+            self.assertEqual(brain.creados, [{"text": "comer", "scheduled_at": "2026-12-21 00:00",
+                                              "tone": "tono1"}], (fecha_llm, hora_llm))
+
+    def test_de_la_noche_de_madrugada(self):
+        # «las 2 de la noche» = 02:00 (antes salía 14:00); «las 10 de la noche» = 22:00.
+        for frase, hora_llm, hora in (("a las 2 de la noche", "02:00", "02:00"),
+                                      ("a las 5 de la noche", "05:00", "05:00"),
+                                      ("a las 10 de la noche", "22:00", "22:00"),
+                                      ("a las 8 de la noche", "08:00", "20:00")):
+            r, _ = turno(f"recuérdame comer el 20 de diciembre {frase}",
+                         llm(texto="comer", fecha="20-12-2026", hora=hora_llm))
+            self.assertEqual(self.rem(r)["Hora"], hora, frase)
+        r1, _ = turno("recuérdame comer el 20 de diciembre a las 3",
+                      llm(texto="comer", fecha="20-12-2026", hora="03:00"))
+        r2, _ = turno("de la noche", llm(texto="comer", fecha="20-12-2026"), r1["agent_state"])
+        self.assertEqual(self.rem(r2)["Hora"], "03:00")
+
+    def test_las_otras_horas_siguen_igual(self):
+        r, _ = turno("recuérdame comer el 20 de diciembre a las 2",
+                     llm(texto="comer", fecha="20-12-2026", hora="02:00"))
+        self.assertEqual(r["reply"], "¿A las 2 de la mañana o de la tarde?")
+        r, _ = turno("recuérdame comer el 20 de diciembre a las 0:15",
+                     llm(texto="comer", fecha="20-12-2026", hora="00:15"))
+        self.assertEqual(estado(r), "REM_CONFIRM")
 
 
 class TestConsultarPorDia(unittest.TestCase):

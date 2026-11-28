@@ -285,7 +285,6 @@ class ReminderAgent:
         # «en 10 minutos», «dentro de 2 horas»: lo calcula el código desde ahora (no el LLM).
         # Salvo que sea parte del mensaje («mañana a las 8 que el camión llega en una hora»):
         # entonces manda la hora que el usuario dijo.
-        self.corregir_medianoche_repetida(reminder, texto)
         minutos = fechas.minutos_relativos(texto)
         if minutos is not None and self.relativo_es_parte_del_mensaje(reminder, texto):
             minutos = None
@@ -297,8 +296,10 @@ class ReminderAgent:
         else:
             # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
             self.resolver_dia_sin_mes(reminder)
-            # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
+            # «a las 2»: ¿de la mañana o de la tarde? («a las 12»: ¿del mediodía o de la noche?)
+            # Lo decide el código mirando el texto.
             pendiente = self.resolver_franja(reminder)
+            self.corregir_medianoche_repetida(reminder, texto)
         if pendiente:
             self.chatGPTResponse["ModelParms"]["PendienteHora"] = pendiente
             reminder["Hora"] = ""
@@ -308,8 +309,7 @@ class ReminderAgent:
             if reminder["Fecha"] and not resultado["reminder"]["Fecha"]:
                 self.set_message(resultado["mensaje"])  # la fecha tampoco vale: primero eso
             else:
-                hora = fechas.hora_hablada(pendiente)
-                self.set_message(f"¿A las {hora} de la mañana o de la tarde?")
+                self.set_message(fechas.pregunta_franja(pendiente))
             return
 
         sin_datos = not (reminder["Fecha"] or reminder["Hora"] or reminder["Texto"])
@@ -361,17 +361,19 @@ class ReminderAgent:
         """«A las 12 de la noche» llega como 24:00 y validateReminder lo pasa al día siguiente
         a las 00:00. Si en un mensaje posterior el LLM repite «24:00» sobre la fecha YA movida
         (la del estado), se movería otro día (05-12 -> 06-12: auditoría). En ese caso se
-        deja la hora del estado (00:00). Si el usuario nombra un día, manda lo que diga."""
-        if not fechas.es_medianoche_fin_de_dia(reminder.get("Hora")):
+        deja la hora del estado (00:00). Si el usuario nombra un día, manda lo que diga.
+        Igual con minutos («a las 12 y media de la noche»: 24:30 -> 00:30)."""
+        fin_de_dia = fechas.hora_fin_de_dia(reminder.get("Hora"))
+        if not fin_de_dia:
             return
         previo = self.prev_reminder()
-        if previo["Hora"] != "00:00" or not previo["Fecha"]:
+        if previo["Hora"] != fin_de_dia or not previo["Fecha"]:
             return
         if fechas.dia_explicito(texto, fechas.quitar_acentos(self.userMessageText)):
             return
         hoy = self.ahora().date()
         if fechas.parse_fecha(reminder.get("Fecha"), hoy) == fechas.parse_fecha(previo["Fecha"], hoy):
-            reminder["Hora"] = "00:00"
+            reminder["Hora"] = fin_de_dia
 
     @staticmethod
     def relativo_es_parte_del_mensaje(reminder, texto):
@@ -446,10 +448,11 @@ class ReminderAgent:
 
         if hora_texto is not None:
             if not fechas.es_hora_ambigua(hora_texto):
-                return None  # «a las 12», «a las 21»: el LLM ya la tiene en 24h
+                return None  # «a las 21», «a las 0»: el LLM ya la tiene en 24h
+            # Las 12 quedan como base 0:MM y van con mediodía/noche en vez de mañana/tarde.
             base = fechas.base_12h(reminder["Hora"], hora_texto)
-            franja = fechas.franja(texto[desde:], estricta=True) or (
-                fechas.franja(texto, estricta=True) if desde else None
+            franja = fechas.franja_para(base, texto[desde:], estricta=True) or (
+                fechas.franja_para(base, texto, estricta=True) if desde else None
             )
             if franja:
                 reminder["Hora"] = fechas.aplicar_franja(base, franja)
@@ -458,7 +461,7 @@ class ReminderAgent:
 
         if not pendiente or fechas.parse_hora(pendiente) is None:
             return None
-        franja = fechas.franja(texto, estricta=False)
+        franja = fechas.franja_para(pendiente, texto, estricta=False)
         if not franja:
             return pendiente
         reminder["Hora"] = fechas.aplicar_franja(pendiente, franja)
@@ -516,9 +519,10 @@ class ReminderAgent:
         fecha_txt = str(reminder.get("Fecha") or "").strip()
         hora_txt = str(reminder.get("Hora") or "").strip()
         fecha = fechas.parse_fecha(fecha_txt, hoy=ahora.date()) if fecha_txt else None
-        if fechas.es_medianoche_fin_de_dia(hora_txt):
+        fin_de_dia = fechas.hora_fin_de_dia(hora_txt)
+        if fin_de_dia:
             # «el viernes a las 12 de la noche» = fin del viernes = sábado 00:00.
-            hora_txt = "00:00"
+            hora_txt = fin_de_dia
             if fecha:
                 fecha = fecha + timedelta(days=1)
                 fecha_txt = fecha.strftime(fechas.FORMATO_FECHA)
@@ -535,6 +539,10 @@ class ReminderAgent:
             normalizado["Fecha"] = fecha.strftime(fechas.FORMATO_FECHA)
         if hora:
             normalizado["Hora"] = hora.strftime(fechas.FORMATO_HORA)
+            if fin_de_dia and not fecha:
+                # Sin día todavía: se guarda «24:MM» para que, cuando diga el día, sea el
+                # final de ese día (igual que «el viernes a las 12 de la noche»).
+                normalizado["Hora"] = "24" + normalizado["Hora"][2:]
 
         def resultado(ok, mensaje, instante=None):
             return {"ok": ok, "mensaje": mensaje, "instante": instante, "reminder": normalizado}

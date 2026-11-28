@@ -74,7 +74,9 @@ como «mañana a las 9», «en 10 minutos» o «el día 12»; un día sin mes es
 llegue. Los tiempos relativos («en 10 minutos», «dentro de 2 horas», «en media hora», «en hora
 y media») los calcula el código a partir de la hora actual, no el LLM, y pasan bien de un día
 al siguiente. Si la expresión es parte del mensaje («mañana a las 8 que el camión llega en una
-hora»), o si se dice también una hora o un día concretos, mandan esa hora y ese día. Si la hora es ambigua («a las 6»), pregunta si es de la mañana o de la tarde. No acepta
+hora»), o si se dice también una hora o un día concretos, mandan esa hora y ese día. Si la hora es ambigua («a las 6»), pregunta si es de la mañana o de la tarde; con «a las 12»,
+si es del mediodía o de la noche (las 12 de la noche son el final de ese día). «Las 2 de la
+noche» son las 02:00 y «las 10 de la noche», las 22:00. No acepta
 fechas que no existen ni momentos que ya han pasado, y si no se dice tono, o se dice uno que no
 existe, usa `tono1`. Antes de crear enseña un resumen y espera el sí. En ese resumen avisa si
 ya hay uno con el mismo texto ese día («Ojo: ya tienes "regar" mañana a las 9. ¿Creo otro
