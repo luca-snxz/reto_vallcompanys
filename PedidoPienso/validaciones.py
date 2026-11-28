@@ -146,10 +146,14 @@ def etapa_actual(rows):
 
 
 def limites_etapa(row):
-    """ENGORDE: (minimo para pasar de etapa, maximo permitido en la etapa)."""
+    """ENGORDE: (minimo para pasar de etapa, maximo permitido en la etapa).
+
+    Se multiplica antes de dividir y se redondea: con `22000 * (1 + 40/100)` la coma
+    flotante da 30799.999... y un pedido de justo 30800 kg se rechazaria.
+    """
     prevista = row.get("Prevista") or 0
-    minimo = prevista * (1 - (row.get("DesvioInf") or 0) / 100)
-    maximo = prevista * (1 + (row.get("Desvio") or 0) / 100)
+    minimo = round(prevista * (100 - (row.get("DesvioInf") or 0)) / 100, 6)
+    maximo = round(prevista * (100 + (row.get("Desvio") or 0)) / 100, 6)
     return minimo, maximo
 
 
