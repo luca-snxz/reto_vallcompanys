@@ -1,3 +1,160 @@
+import copy
+import re
+import unicodedata
+from datetime import datetime
+
+# Reglas de negocio (Samuel) y matching (Héctor) viven en sus propios módulos.
+# Mientras no estén en main usamos los stubs de abajo; en cuanto existan, se usan solos.
+try:
+    from .validaciones import validar_pedido as _validar_pedido_real
+except ModuleNotFoundError as error:
+    if not (error.name or "").endswith("validaciones"):
+        raise
+    _validar_pedido_real = None
+
+try:
+    import importlib
+
+    _matching_real = importlib.import_module(".matching", __package__)
+except ModuleNotFoundError as error:
+    if not (error.name or "").endswith("matching"):
+        raise
+    _matching_real = None
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de texto
+# ---------------------------------------------------------------------------
+
+_NUMEROS = {
+    "cero": "0", "uno": "1", "una": "1", "un": "1", "dos": "2", "tres": "3",
+    "cuatro": "4", "cinco": "5", "seis": "6", "siete": "7", "ocho": "8",
+    "nueve": "9", "diez": "10", "once": "11", "doce": "12",
+}
+
+_PALABRAS_SALIR = {
+    "salir", "sal", "salgo", "cancelar", "cancela", "cancelalo", "terminar", "termina",
+    "terminamos", "adios", "dejalo", "olvidalo", "fuera", "menu", "acabar", "acaba",
+}
+
+_AFIRMATIVOS = {
+    "si", "vale", "ok", "okay", "confirmo", "confirma", "confirmalo", "confirmar",
+    "adelante", "correcto", "perfecto", "claro", "hazlo", "venga", "dale", "exacto",
+    "de acuerdo", "si confirmo", "si por favor", "si vale", "vale si", "si adelante",
+    "si correcto", "si confirmalo", "esta bien", "si esta bien", "todo bien", "si claro",
+}
+
+
+def _normalizar(texto):
+    texto = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+    texto = re.sub(r"[^a-z0-9\- ]+", " ", texto.lower())
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def _parse_kilos(valor):
+    """'6000', '6.000', 6000, '6 mil' -> 6000. Devuelve None si no se entiende."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, (int, float)):
+        return int(valor) if float(valor).is_integer() else None
+    texto = _normalizar(valor).replace(" kg", "").replace("kilos", "").strip()
+    multiplicador = 1
+    if texto.endswith(" mil"):
+        multiplicador, texto = 1000, texto[:-4].strip()
+    texto = texto.replace(" ", "").replace(".", "")
+    texto = _NUMEROS.get(texto, texto)
+    if re.fullmatch(r"-?\d+", texto):
+        return int(texto) * multiplicador
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Stubs temporales (se sustituyen solos por validaciones.py y matching.py)
+# ---------------------------------------------------------------------------
+
+def _stub_resolver(texto, opciones):
+    """Matching mínimo: código exacto (con o sin ceros) o nombre contenido en el texto.
+
+    opciones = [(valor, descripcion)]. Mismo contrato que matching.py.
+    """
+    norm = _normalizar(texto)
+    palabras = [_NUMEROS.get(p, p) for p in norm.split()]
+    cifras = {p.lstrip("0") or "0" for p in palabras if p.isdigit()}
+    candidatos = []
+    for valor, descripcion in opciones:
+        valor_norm = _normalizar(valor)
+        desc_norm = _normalizar(descripcion)
+        if (
+            valor_norm == norm
+            or valor_norm in palabras
+            or (valor_norm.isdigit() and (valor_norm.lstrip("0") or "0") in cifras)
+            or (desc_norm and desc_norm in norm)
+            or (valor_norm.replace("-", "") and valor_norm.replace("-", "") == norm.replace("-", "").replace(" ", ""))
+        ):
+            candidatos.append({"valor": valor, "texto": f"{valor} - {descripcion}".strip(" -")})
+    if len(candidatos) == 1:
+        return {"estado": "ok", "valor": candidatos[0]["valor"], "candidatos": candidatos}
+    if candidatos:
+        return {"estado": "varios", "valor": None, "candidatos": candidatos}
+    return {"estado": "ninguno", "valor": None, "candidatos": []}
+
+
+def _stub_resolver_granja(texto, farms):
+    return _stub_resolver(texto, [(f["Granja"], f.get("Nombre", "")) for f in farms])
+
+
+def _stub_resolver_pienso(texto, piensos):
+    vistos = {}
+    for p in piensos:
+        vistos.setdefault(p["Pienso"], p.get("Descripcion", ""))
+    return _stub_resolver(texto, list(vistos.items()))
+
+
+def _stub_resolver_silo(texto, silos):
+    return _stub_resolver(texto, [(str(s["Silo"]), "") for s in silos])
+
+
+def _stub_validar_pedido(pedido, brain_api):
+    """Stub de validaciones.validar_pedido: solo normaliza kilos y elige el lote si hay uno."""
+    normalizado = copy.deepcopy(pedido)
+    for linea in normalizado["Lineas"]:
+        for lp in linea["LineasPienso"]:
+            lp["Kilos"] = _parse_kilos(lp["Kilos"])
+    lotes = brain_api["get_farm_lots"](pedido["Granja"]).get("lots") or []
+    activos = [str(l["Lote"]) for l in lotes if l.get("Estado") is True]
+    if not activos:
+        return {"ok": False, "errores": ["La granja no tiene ningún lote activo."],
+                "pregunta": None, "lotes_candidatos": [], "pedido_normalizado": normalizado}
+    if normalizado.get("LoteGranja") not in activos:
+        if len(activos) > 1:
+            return {"ok": False, "errores": [],
+                    "pregunta": f"Hay varios lotes activos: {', '.join(activos)}. ¿Cuál uso?",
+                    "lotes_candidatos": activos, "pedido_normalizado": normalizado}
+        normalizado["LoteGranja"] = activos[0]
+    return {"ok": True, "errores": [], "pregunta": None, "lotes_candidatos": [],
+            "pedido_normalizado": normalizado}
+
+
+class _StubMatching:
+    resolver_granja = staticmethod(_stub_resolver_granja)
+    resolver_pienso = staticmethod(_stub_resolver_pienso)
+    resolver_silo = staticmethod(_stub_resolver_silo)
+
+
+_matching = _matching_real or _StubMatching
+_validar_pedido = _validar_pedido_real or _stub_validar_pedido
+
+
+class _PedidoNoListo(Exception):
+    """El pedido no se puede validar todavía: falta un dato o hay que preguntar algo."""
+
+    def __init__(self, texto, voz=None, pendiente=None):
+        super().__init__(texto)
+        self.texto = texto
+        self.voz = voz or texto
+        self.pendiente = pendiente
+
+
 class PedidoPiensoAgent:
     AGENT_NAME = "PedidoPienso"
     EXIT_STATES = {"PP_EXIT"}
@@ -28,6 +185,9 @@ class PedidoPiensoAgent:
         self.prevState = self.load_previous_state()
         self.chatGPTResponse = self.prevState
         self.delete_conversation_requested = False
+
+        self.accion = None  # "exit" | "info" | "create" | None, lo decide validateResponse
+        self._cache = {}
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -70,29 +230,505 @@ class PedidoPiensoAgent:
     def set_llm_response(self, llm_response):
         self.chatGPTResponse = llm_response
 
+    # ------------------------------------------------------------------
+    # Log y acceso a Brain
+    # ------------------------------------------------------------------
+
+    def _log(self, mensaje, *args):
+        if self.logger:
+            self.logger.info("[PedidoPienso] " + mensaje, *args)
+
+    def _brain(self, nombre, *args):
+        """Llama a un helper de Brain una sola vez por petición."""
+        clave = (nombre,) + args
+        if clave not in self._cache:
+            self._cache[clave] = self.brain_api[nombre](*args)
+        return self._cache[clave]
+
+    def _farms(self):
+        # Todas (también no vigentes): así la validación puede decir «no vigente»
+        # en lugar de «no la encuentro».
+        return self._brain("get_farms", False).get("farms") or []
+
+    def _nombre_granja(self, codigo):
+        for farm in self._farms():
+            if farm.get("Granja") == codigo:
+                return farm.get("Nombre") or codigo
+        return codigo
+
+    # ------------------------------------------------------------------
+    # Normalización de la respuesta del LLM
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _texto(valor):
+        if valor is None:
+            return ""
+        if isinstance(valor, float) and valor.is_integer():
+            valor = int(valor)
+        return str(valor).strip()
+
+    def _normalizar_pedido(self, pedido):
+        if not isinstance(pedido, dict):
+            pedido = {}
+        limpio = self.build_default_pedido()
+        for campo in ("Granja", "FechaPedido", "LoteGranja", "Observaciones"):
+            limpio[campo] = self._texto(pedido.get(campo))
+        lineas = pedido.get("Lineas")
+        if isinstance(lineas, dict):
+            lineas = [lineas]
+        for linea in lineas if isinstance(lineas, list) else []:
+            if not isinstance(linea, dict):
+                continue
+            sub = linea.get("LineasPienso")
+            if isinstance(sub, dict):
+                sub = [sub]
+            lineas_pienso = []
+            for lp in sub if isinstance(sub, list) else []:
+                if isinstance(lp, dict):
+                    lineas_pienso.append({
+                        "Kilos": self._texto(lp.get("Kilos")),
+                        "Silo": self._texto(lp.get("Silo")),
+                    })
+            # El LLM a veces pone Kilos/Silo directamente en la línea.
+            if not lineas_pienso and (linea.get("Kilos") or linea.get("Silo")):
+                lineas_pienso.append({
+                    "Kilos": self._texto(linea.get("Kilos")),
+                    "Silo": self._texto(linea.get("Silo")),
+                })
+            limpio["Lineas"].append({
+                "Pienso": self._texto(linea.get("Pienso")),
+                "LineasPienso": lineas_pienso,
+            })
+        return limpio
+
+    def _normalizar_respuesta(self):
+        respuesta = self.chatGPTResponse
+        if not isinstance(respuesta, dict):
+            self._log("Respuesta del LLM no es un dict: %r", respuesta)
+            respuesta = copy.deepcopy(self.prevState)
+        respuesta["ModelName"] = self.AGENT_NAME
+
+        model_parms = respuesta.get("ModelParms")
+        if not isinstance(model_parms, dict):
+            model_parms = {}
+        pedidos = model_parms.get("Pedido")
+        if isinstance(pedidos, dict):
+            pedidos = [pedidos]
+        if not isinstance(pedidos, list):
+            pedidos = []
+        pedidos = [self._normalizar_pedido(p) for p in pedidos if isinstance(p, dict)]
+
+        estado = self._texto(model_parms.get("Estado")).upper()
+        if estado not in self.VALID_STATES:
+            estado = "PP_CAPTURE" if pedidos else "PP_WAITING_REQUEST"
+
+        # Solo conservamos las claves que gestiona el código; Pendiente y PedidoValidado
+        # se leen siempre del estado previo, nunca de lo que devuelva el LLM.
+        respuesta["ModelParms"] = {"Pedido": pedidos, "Estado": estado, "Validado": "No"}
+        respuesta["Message_text"] = self._texto(respuesta.get("Message_text"))
+        respuesta["Message_voice"] = self._texto(respuesta.get("Message_voice")) or respuesta["Message_text"]
+        self.chatGPTResponse = respuesta
+        return respuesta["ModelParms"]
+
+    # ------------------------------------------------------------------
+    # Intención del usuario (el código no se fía solo del LLM)
+    # ------------------------------------------------------------------
+
+    def _usuario_quiere_salir(self):
+        # Solo frases que son únicamente «salir» y relleno («quiero salir», «cancela el
+        # pedido»). «Cancela la línea del silo 2» es una corrección: eso lo decide el LLM.
+        palabras = set(_normalizar(self.userMessageText).split())
+        relleno = {"quiero", "el", "la", "lo", "pedido", "ya", "por", "favor", "todo",
+                   "mejor", "nada", "de", "del", "al", "volver", "vamos", "y", "pues", "vale"}
+        return bool(palabras & _PALABRAS_SALIR) and palabras <= (_PALABRAS_SALIR | relleno)
+
+    def _usuario_afirma(self):
+        texto = _normalizar(self.userMessageText)
+        return texto in _AFIRMATIVOS
+
+    def _usuario_niega(self):
+        palabras = _normalizar(self.userMessageText).split()
+        return bool(palabras) and palabras[0] in {"no", "nop", "espera", "cambia", "corrige"}
+
+    def _prev_parms(self):
+        parms = self.prevState.get("ModelParms")
+        return parms if isinstance(parms, dict) else {}
+
+    # ------------------------------------------------------------------
+    # validateResponse: decide el estado real
+    # ------------------------------------------------------------------
+
     def validateResponse(self):
-        raise NotImplementedError(
-            "Implementa validateResponse para validar datos y estados."
+        model_parms = self._normalizar_respuesta()
+        prev = self._prev_parms()
+        estado_prev = self._texto(prev.get("Estado")).upper()
+        estado_llm = model_parms["Estado"]
+        self._log("estado previo=%s | LLM propone=%s", estado_prev, estado_llm)
+
+        # Regla 10: salir en cualquier momento.
+        if estado_llm in self.EXIT_STATES or self._usuario_quiere_salir():
+            model_parms["Estado"] = "PP_EXIT"
+            self.accion = "exit"
+            return
+
+        # Consultas informativas: no tocan el pedido.
+        if estado_llm in self.INFO_STATES:
+            self.accion = "info"
+            return
+
+        # Regla 9: si el usuario dice «sí» a un resumen, se crea exactamente ese resumen
+        # (revalidado), aunque el LLM haya tocado algo del JSON.
+        validado_prev = prev.get("PedidoValidado")
+        if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict) and self._usuario_afirma():
+            self._pasar_a_crear(copy.deepcopy(validado_prev), model_parms)
+            return
+
+        pedidos = model_parms["Pedido"]
+        if not any(self._tiene_datos(p) for p in pedidos):
+            model_parms["Pedido"] = []
+            if estado_llm == "PP_WAITING_REQUEST" and self.chatGPTResponse["Message_text"]:
+                return  # saludo o petición poco clara: vale el mensaje del LLM
+            model_parms["Estado"] = "PP_CAPTURE"
+            self.set_message(
+                "¿Para qué granja es el pedido de pienso?",
+                "¿Para qué granja es el pedido?",
+            )
+            return
+
+        # Regla 1: una sola granja por pedido.
+        if len(pedidos) > 1:
+            granjas = {p["Granja"] for p in pedidos if p["Granja"]}
+            if len(granjas) > 1:
+                model_parms["Estado"] = "PP_CAPTURE"
+                self.set_message(
+                    "Cada pedido es de una sola granja. ¿Para cuál lo hacemos?",
+                    "Solo una granja por pedido. ¿Cuál?",
+                )
+                return
+            base = pedidos[0]
+            for otro in pedidos[1:]:
+                base["Lineas"].extend(otro["Lineas"])
+            model_parms["Pedido"] = pedidos = [base]
+
+        pedido = pedidos[0]
+        pendiente_prev = prev.get("Pendiente") if isinstance(prev.get("Pendiente"), dict) else None
+
+        try:
+            pedido = self._preparar_pedido(pedido)
+        except _PedidoNoListo as falta:
+            model_parms["Pedido"] = [pedido]
+            model_parms["Estado"] = "PP_CAPTURE"
+            if falta.pendiente:
+                model_parms["Pendiente"] = falta.pendiente
+            self.set_message(falta.texto, falta.voz)
+            return
+        except Exception:
+            if self.logger:
+                self.logger.exception("[PedidoPienso] Error consultando Brain")
+            model_parms["Pedido"] = [pedido]
+            model_parms["Estado"] = "PP_CAPTURE"
+            self.set_message(
+                "No puedo consultar los datos ahora. Repítemelo en un momento.",
+                "No puedo consultar los datos. Repítelo.",
+            )
+            return
+        model_parms["Pedido"] = [pedido]
+
+        # Regla 9: solo se crea si el usuario confirma el MISMO resumen que se le enseñó.
+        if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict):
+            mismo = self._canon(pedido) == self._canon(validado_prev)
+            if mismo and self._usuario_niega():
+                model_parms["Estado"] = "PP_CAPTURE"
+                self.set_message("Vale. ¿Qué quieres cambiar?", "Vale, ¿qué cambio?")
+                return
+            if mismo and estado_llm == "PP_CREATE" and not self._usuario_niega():
+                self._pasar_a_crear(copy.deepcopy(validado_prev), model_parms)
+                return
+            # Si cambió algo, se revalida abajo y se enseña un resumen nuevo.
+
+        # Captura / corrección: validar y, si está bien, enseñar el resumen.
+        if pendiente_prev and pendiente_prev.get("campo") == "LoteGranja":
+            self._aplicar_eleccion_lote(pedido, pendiente_prev)
+        pedido_ok = self._validar_y_preguntar(pedido, model_parms)
+        if pedido_ok is None:
+            return
+        model_parms["Pedido"] = [pedido_ok]
+        model_parms["PedidoValidado"] = pedido_ok
+        model_parms["Estado"] = "PP_CONFIRM"
+        model_parms["Validado"] = "Si"
+        texto, voz = self._resumen(pedido_ok)
+        self.set_message(texto, voz)
+
+    def _pasar_a_crear(self, pedido, model_parms):
+        """Revalida el pedido confirmado justo antes de crearlo."""
+        pedido_ok = self._validar_y_preguntar(pedido, model_parms)
+        if pedido_ok is None:
+            return
+        model_parms["Pedido"] = [pedido_ok]
+        model_parms["PedidoValidado"] = pedido_ok
+        model_parms["Estado"] = "PP_CREATE"
+        model_parms["Validado"] = "Si"
+        self.accion = "create"
+
+    @staticmethod
+    def _tiene_datos(pedido):
+        return bool(pedido["Granja"] or pedido["Lineas"])
+
+    def _validar_y_preguntar(self, pedido, model_parms):
+        """Llama a validatePedido. Devuelve el pedido normalizado o None (y deja el mensaje)."""
+        try:
+            resultado = self.validatePedido(pedido)
+        except Exception:
+            if self.logger:
+                self.logger.exception("[PedidoPienso] Error validando el pedido")
+            model_parms["Estado"] = "PP_CAPTURE"
+            self.set_message(
+                "No he podido comprobar el pedido. Repítemelo en un momento.",
+                "No he podido comprobarlo. Repítelo.",
+            )
+            return None
+
+        normalizado = resultado.get("pedido_normalizado") or pedido
+        model_parms["Pedido"] = [normalizado]
+        if resultado.get("pregunta"):
+            model_parms["Estado"] = "PP_CAPTURE"
+            candidatos = [{"valor": str(l), "texto": f"Lote {l}"} for l in resultado.get("lotes_candidatos") or []]
+            model_parms["Pendiente"] = {"campo": "LoteGranja", "candidatos": candidatos}
+            self.set_message(resultado["pregunta"], resultado["pregunta"])
+            return None
+        if not resultado.get("ok"):
+            model_parms["Estado"] = "PP_CAPTURE"
+            errores = [e for e in resultado.get("errores") or [] if e] or ["El pedido no es válido."]
+            texto = " ".join(errores[:2]) + " ¿Qué cambio?"
+            self.set_message(texto, errores[0] + " ¿Qué cambio?")
+            return None
+        return normalizado
+
+    def _aplicar_eleccion_lote(self, pedido, pendiente):
+        """Si el usuario dijo «el 3» o «la segunda», lo traducimos a uno de los lotes ofrecidos."""
+        validos = [c["valor"] for c in pendiente.get("candidatos") or [] if isinstance(c, dict)]
+        if not validos or pedido["LoteGranja"] in validos:
+            return
+        res = _stub_resolver(pedido["LoteGranja"] or self.userMessageText, [(v, "") for v in validos])
+        if res["estado"] != "ok":
+            res = _stub_resolver(self.userMessageText, [(v, "") for v in validos])
+        if res["estado"] == "ok":
+            pedido["LoteGranja"] = res["valor"]
+
+    # ------------------------------------------------------------------
+    # Matching + datos que faltan (antes de las reglas de negocio)
+    # ------------------------------------------------------------------
+
+    def _resolver(self, tipo, texto, opciones, campo, pregunta_ninguno):
+        if tipo == "granja":
+            res = _matching.resolver_granja(texto, opciones)
+        elif tipo == "pienso":
+            res = _matching.resolver_pienso(texto, opciones)
+        else:
+            res = _matching.resolver_silo(texto, opciones)
+        self._log("matching %s %r -> %s", tipo, texto, res)
+        estado = (res or {}).get("estado")
+        if estado == "ok" and res.get("valor") not in (None, ""):
+            return str(res["valor"])
+        if estado == "varios":
+            candidatos = res.get("candidatos") or []
+            nombres = [c.get("texto") or c.get("valor") for c in candidatos[:3]]
+            raise _PedidoNoListo(
+                f"¿Qué {tipo}: {' o '.join(nombres)}?",
+                f"¿Qué {tipo}? Hay varias opciones.",
+                pendiente={"campo": campo, "candidatos": candidatos},
+            )
+        raise _PedidoNoListo(pregunta_ninguno, pregunta_ninguno)
+
+    def _preparar_pedido(self, pedido):
+        """Pasa los textos dichos por el usuario a códigos oficiales y comprueba que no falte nada.
+
+        Lanza _PedidoNoListo con la pregunta que hay que hacer. Deja en `pedido` los códigos
+        ya resueltos para que el siguiente mensaje parta de ellos.
+        """
+        if not pedido["Granja"]:
+            raise _PedidoNoListo("¿Para qué granja es el pedido?", "¿Para qué granja?")
+        granja_texto = pedido["Granja"]
+        try:
+            pedido["Granja"] = self._resolver(
+                "granja", granja_texto, self._farms(), "Granja",
+                f'No encuentro la granja "{granja_texto}". ¿Cuál es?',
+            )
+        except _PedidoNoListo as falta:
+            if not falta.pendiente:
+                pedido["Granja"] = ""
+            raise
+
+        if not pedido["Lineas"]:
+            raise _PedidoNoListo(
+                f"Granja {self._nombre_granja(pedido['Granja'])}. ¿Qué pienso quieres?",
+                "¿Qué pienso quieres?",
+            )
+
+        piensos = self._brain("get_piensos").get("piensos") or []
+        silos = self._brain("get_farm_silos", pedido["Granja"]).get("silos") or []
+        for i, linea in enumerate(pedido["Lineas"]):
+            if not linea["Pienso"]:
+                raise _PedidoNoListo("¿Qué pienso quieres?", "¿Qué pienso?")
+            pienso_texto = linea["Pienso"]
+            try:
+                linea["Pienso"] = self._resolver(
+                    "pienso", pienso_texto, piensos, f"Lineas[{i}].Pienso",
+                    f'No encuentro el pienso "{pienso_texto}". ¿Cuál es?',
+                )
+            except _PedidoNoListo as falta:
+                if not falta.pendiente:
+                    linea["Pienso"] = ""
+                raise
+            if not linea["LineasPienso"]:
+                raise _PedidoNoListo(
+                    f"¿Cuántos kilos de {linea['Pienso']} y en qué silo?",
+                    "¿Cuántos kilos y en qué silo?",
+                )
+            for j, lp in enumerate(linea["LineasPienso"]):
+                kilos = _parse_kilos(lp["Kilos"])
+                if kilos is None:
+                    raise _PedidoNoListo(
+                        f"¿Cuántos kilos de {linea['Pienso']}?", "¿Cuántos kilos?",
+                    )
+                if kilos <= 0:
+                    lp["Kilos"] = ""
+                    raise _PedidoNoListo(
+                        "Los kilos tienen que ser más de cero. ¿Cuántos?", "¿Cuántos kilos?",
+                    )
+                lp["Kilos"] = str(kilos)
+                if not lp["Silo"]:
+                    raise _PedidoNoListo(
+                        f"¿En qué silo van los {kilos} kg de {linea['Pienso']}?", "¿En qué silo?",
+                    )
+                silo_texto = lp["Silo"]
+                try:
+                    lp["Silo"] = self._resolver(
+                        "silo", silo_texto, silos, f"Lineas[{i}].LineasPienso[{j}].Silo",
+                        f'La granja no tiene el silo "{silo_texto}". ¿Cuál es?',
+                    )
+                except _PedidoNoListo as falta:
+                    if not falta.pendiente:
+                        lp["Silo"] = ""
+                    raise
+
+        if pedido["FechaPedido"]:
+            try:
+                datetime.strptime(pedido["FechaPedido"], "%Y%m%d")
+            except ValueError:
+                pedido["FechaPedido"] = ""
+                raise _PedidoNoListo("No entiendo la fecha de entrega. ¿Qué día?", "¿Qué día de entrega?")
+        else:
+            pedido["FechaPedido"] = self._fecha_por_defecto()
+        return pedido
+
+    def _fecha_por_defecto(self):
+        # Básico permitido por las reglas: la fecha actual. El cálculo con corte a las
+        # 13:00 y días laborables es un opcional (P6).
+        return datetime.now().strftime("%Y%m%d")
+
+    @staticmethod
+    def _canon(pedido):
+        """Forma comparable de un pedido para saber si cambió desde el resumen."""
+        lineas = []
+        for linea in pedido.get("Lineas") or []:
+            for lp in linea.get("LineasPienso") or []:
+                lineas.append((str(linea.get("Pienso")), str(lp.get("Silo")), _parse_kilos(lp.get("Kilos"))))
+        return (
+            str(pedido.get("Granja") or ""),
+            str(pedido.get("LoteGranja") or ""),
+            str(pedido.get("FechaPedido") or ""),
+            str(pedido.get("Observaciones") or "").strip(),
+            tuple(sorted(lineas)),
         )
+
+    def _resumen(self, pedido):
+        partes = []
+        total = 0
+        for linea in pedido["Lineas"]:
+            repartos = []
+            for lp in linea["LineasPienso"]:
+                kilos = _parse_kilos(lp["Kilos"]) or 0
+                total += kilos
+                repartos.append(f"{kilos} kg silo {lp['Silo']}")
+            partes.append(f"{linea['Pienso']}: {', '.join(repartos)}")
+        fecha = pedido["FechaPedido"]
+        fecha_txt = f"{fecha[6:8]}/{fecha[4:6]}" if len(fecha) == 8 else fecha
+        nombre = self._nombre_granja(pedido["Granja"])
+        texto = (
+            f"Granja {pedido['Granja']} {nombre}, lote {pedido['LoteGranja']}, entrega {fecha_txt}. "
+            f"{'. '.join(partes)}. Total {total} kg."
+        )
+        if pedido.get("Observaciones"):
+            texto += f" Obs: {pedido['Observaciones']}."
+        texto += " ¿Confirmo?"
+        voz = f"Pedido de {total} kilos para {nombre}. ¿Lo confirmo?"
+        return texto, voz
+
+    # ------------------------------------------------------------------
+    # processResponse: efectos reales
+    # ------------------------------------------------------------------
 
     def processResponse(self):
-        raise NotImplementedError(
-            "Implementa processResponse para procesar los datos."
+        model_parms = self.chatGPTResponse["ModelParms"]
+
+        if self.accion == "exit":
+            self.set_message("Pedido cancelado. Hasta luego.", "Hasta luego.")
+            self.end_conversation()
+            return
+
+        if self.accion == "info":
+            self.handle_info_state(model_parms["Estado"])
+            return
+
+        if self.accion != "create":
+            return
+
+        pedido = model_parms.get("PedidoValidado")
+        if model_parms.get("Estado") != "PP_CREATE" or model_parms.get("Validado") != "Si" or not pedido:
+            # No debería pasar: validateResponse solo pone accion=create con todo validado.
+            model_parms["Estado"] = "PP_CAPTURE"
+            self.set_message("Falta revisar el pedido. ¿Lo repasamos?", "Falta revisar el pedido.")
+            return
+
+        try:
+            resultado = self.createPedido(pedido)
+            pedido_id = (resultado.get("pedido") or {}).get("pedido_id")
+            if pedido_id is None:
+                raise ValueError(f"Brain no devolvió pedido_id: {resultado}")
+        except Exception:
+            if self.logger:
+                self.logger.exception("[PedidoPienso] No se pudo crear el pedido")
+            model_parms["Estado"] = "PP_CONFIRM"
+            self.set_message(
+                "No he podido crear el pedido. ¿Lo intento otra vez?",
+                "No he podido crearlo. ¿Lo intento otra vez?",
+            )
+            return
+
+        creado = resultado["pedido"]
+        kilos = creado.get("kilos_totales")
+        kilos_txt = f"{int(kilos)} kg" if isinstance(kilos, (int, float)) else ""
+        self._log("Pedido creado: %s", creado)
+        self.set_message(
+            f"Pedido {pedido_id} creado. {kilos_txt}".strip(),
+            f"Pedido {pedido_id} creado.",
         )
+        if self.should_end_conversation_after_create(resultado):
+            self.end_conversation()
+        else:
+            nuevo = self.build_default_state()
+            nuevo["Message_text"] = self.chatGPTResponse["Message_text"]
+            nuevo["Message_voice"] = self.chatGPTResponse["Message_voice"]
+            self.chatGPTResponse = nuevo
 
     def validatePedido(self, pedido):
+        """Reglas de negocio: las aplica validaciones.validar_pedido (Samuel).
 
-        # TODO participantes:
-        # 1. Validar granja con brain_api["get_farm"](...)
-        # 2. Validar lotes con brain_api["get_farm_lots"](...)
-        # 3. Validar silos con brain_api["get_farm_silos"](...)
-        # 4. Validar programa con brain_api["get_farm_program"](...)
-        # 5. Validar piensos con brain_api["get_piensos"](...)
-        # 6. Validar una sola granja y maximo 27000 kg por pedido
-        raise NotImplementedError(
-            "Implementa validatePedido para validar los datos del pedido."
-        )
-        
+        Devuelve {"ok", "errores", "pregunta", "lotes_candidatos", "pedido_normalizado"}.
+        """
+        return _validar_pedido(copy.deepcopy(pedido), self.brain_api)
 
     def handle_info_state(self, estado):
         model_parms = self.chatGPTResponse["ModelParms"]
@@ -110,19 +746,30 @@ class PedidoPiensoAgent:
         )
 
     def createPedido(self, pedido):
-        # TODO participantes:
-        # 1. Convertir el pedido a la estructura lines esperada por brain
-        # 2. Llamar a brain_api["create_pedido"](...)
-        raise NotImplementedError(
-            "Implementa createPedido() para crear el pedido real en brain."
+        """Aplana Lineas -> lines y crea el pedido en Brain. Lanza excepción si falla."""
+        lines = []
+        for linea in pedido["Lineas"]:
+            for lp in linea["LineasPienso"]:
+                lines.append({
+                    "pienso": linea["Pienso"],
+                    "kilos": _parse_kilos(lp["Kilos"]),
+                    "silo": str(lp["Silo"]),
+                })
+        self._log("create_pedido granja=%s lote=%s fecha=%s lines=%s",
+                  pedido["Granja"], pedido["LoteGranja"], pedido["FechaPedido"], lines)
+        return self.brain_api["create_pedido"](
+            granja=pedido["Granja"],
+            fecha_pedido=pedido["FechaPedido"],
+            lote_granja=pedido["LoteGranja"],
+            lines=lines,
+            metadata={"origen": "reloj", "agente": self.AGENT_NAME},
+            observaciones=pedido.get("Observaciones", ""),
         )
 
     def should_end_conversation_after_create(self, created_result):
-        # TODO participantes:
-        # Devuelve True si quieres cerrar el agente al crear pedido.
-        # Devuelve False si quieres seguir dentro del agente.
-        return False
-
+        # Cerramos al crear: así un «sí» repetido nunca crea el pedido dos veces y el reloj
+        # vuelve al selector de agentes.
+        return True
 
     def set_message(self, message_text, message_voice=None):
         self.chatGPTResponse["Message_text"] = message_text
