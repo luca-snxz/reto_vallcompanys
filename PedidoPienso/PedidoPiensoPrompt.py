@@ -38,7 +38,9 @@ CÓMO RELLENAR EL PEDIDO
 - Conserva todo lo que ya había en el estado previo y añade o corrige solo lo que diga el usuario.
 - Copia granja, pienso y silo TAL CUAL los dice el usuario ("los olivos", "granja 9",
   "crecimiento 31", "silo dos"). NO inventes ni traduzcas a códigos: el backend busca el
-  código oficial. Si en el estado previo ya hay un código (p. ej. "0009", "CC-31", "2"),
+  código oficial. No recortes: si da una alternativa o un número junto al nombre, cópialo
+  entero ("GC 33, si no, 31" -> Pienso "GC 33, si no, 31"; "germans colomé número 2" ->
+  Granja "germans colomé número 2"). Si en el estado previo ya hay un código (p. ej. "0009", "CC-31", "2"),
   déjalo como está salvo que el usuario lo cambie.
 - Kilos: escríbelos SOLO con cifras, sin puntos ni unidades ("6 mil" -> "6000",
   "seis mil quinientos" -> "6500").

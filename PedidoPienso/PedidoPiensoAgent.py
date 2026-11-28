@@ -55,8 +55,9 @@ _AFIRMATIVOS = {
 # (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no cerramos, el granjero que
 # pide una alarma se queda atrapado aquí, que es lo que pasaba en el reloj.
 _OTRO_AGENTE = re.compile(
-    r"\b(?:recordatorios?|recuerdame|recuerdamelo|recordarme|alarmas?|avisame|avisarme"
-    r"|despiertame|despertarme|despertador)\b"
+    r"\b(?:recordatorios?|recuerdame|recuerdamelo|recordarme|recuerdes|recordar|acuerdate"
+    r"|alarmas?|alertas?|avisos?|avisame|avisarme|avises"
+    r"|despiertame|despertarme|despertador|temporizador)\b"
 )
 
 
@@ -863,7 +864,7 @@ class PedidoPiensoAgent:
             codigo = pedido["Granja"]
             pedido["Granja"] = ""
             raise _PedidoNoListo(
-                f"La granja {codigo} no esta vigente. ¿Para qué granja es el pedido?",
+                f"La granja {codigo} no está vigente. ¿Para qué granja es el pedido?",
                 "Esa granja no está vigente. ¿Cuál es?",
             )
 
