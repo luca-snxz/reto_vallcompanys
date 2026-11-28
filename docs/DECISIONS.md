@@ -10,6 +10,24 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28 — Dividir pedidos > 27000 kg: contrato y clave `PedidosCreados`
+- Quién: RecklessCat55 (Héctor, vía Claude)
+- Decisión:
+  - `validaciones.validar_pedido(pedido, brain_api, dividir=True)` valida el pedido **entero**
+    con todas las reglas menos el máximo de 27000 kg (silos y etapas con la suma total), lo
+    divide con `opcionales.dividir_pedido` y comprueba que cada trozo tenga 5000–27000 kg.
+    Devuelve el contrato de siempre más `pedidos` (lista de trozos). Sin `dividir`, todo igual.
+  - El agente usa ese camino solo si el total pasa de 27000. `PedidoValidado` sigue siendo el
+    pedido entero; los trozos se recalculan con `dividir_pedido`, que siempre reparte igual.
+  - Clave nueva `ModelParms["PedidosCreados"]`: lista de `{"Clave", "PedidoId"}` con los
+    trozos ya creados en Brain, para no repetirlos si falla uno y se reintenta. La conserva
+    `_validar_y_preguntar` (pasa por ahí en cada revalidación, también antes de crear).
+- Por qué: si cada trozo se validase por separado, todos podrían pasar y la suma superar el
+  máximo de la etapa o la capacidad de un silo. Límite conocido: si después de un fallo a
+  medias el usuario hace una consulta o dice «no» antes de reintentar, ese mensaje no pasa por
+  `_validar_y_preguntar` y `PedidosCreados` se pierde. Para cubrirlo habría que conservarla
+  también en `validateResponse`, que es de Luca.
+
 ## 2026-11-28 — Opcionales que quedan: quién los hace
 - Quién: luca-snxz (vía Claude)
 - Decisión:

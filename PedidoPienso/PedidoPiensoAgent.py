@@ -1,4 +1,5 @@
 import copy
+import json
 import re
 import unicodedata
 from datetime import datetime
@@ -60,6 +61,11 @@ def _parse_kilos(valor):
         return None
     if isinstance(valor, (int, float)):
         return int(valor) if float(valor).is_integer() else None
+    # «0,5 mil» / «6.5 mil»: aquí la coma o el punto son decimales (sin «mil», «6.000» son miles).
+    decimal = re.fullmatch(r"\s*(\d+)[.,](\d+)\s*mil\s*(?:kg|kilos)?\s*", str(valor).lower())
+    if decimal:
+        kilos = float(f"{decimal.group(1)}.{decimal.group(2)}") * 1000
+        return int(round(kilos))
     texto = _normalizar(valor).replace(" kg", "").replace("kilos", "").strip()
     multiplicador = 1
     if texto.endswith(" mil"):
@@ -351,8 +357,12 @@ class PedidoPiensoAgent:
         return texto in _AFIRMATIVOS
 
     def _usuario_niega(self):
-        palabras = _normalizar(self.userMessageText).split()
-        return bool(palabras) and palabras[0] in {"no", "nop", "espera", "cambia", "corrige"}
+        # Una duda en CUALQUIER parte de la frase («vale, no, espera») frena la creación.
+        # Si se frena sin motivo, solo se vuelve a preguntar: es el lado seguro.
+        texto = _normalizar(self.userMessageText)
+        palabras = set(texto.split())
+        dudas = {"no", "nop", "espera", "esperate", "cambia", "corrige", "todavia"}
+        return bool(palabras & dudas) or any(f in texto for f in ("un momento", "un segundo", "aun no"))
 
     def _prev_parms(self):
         parms = self.prevState.get("ModelParms")
@@ -368,6 +378,13 @@ class PedidoPiensoAgent:
         estado_prev = self._texto(prev.get("Estado")).upper()
         estado_llm = model_parms["Estado"]
         self._log("estado previo=%s | LLM propone=%s", estado_prev, estado_llm)
+
+        # Opcional 2: si un pedido dividido se quedó a medias, los trozos ya creados se
+        # recuerdan en TODOS los mensajes (también tras un «no» o una consulta). Si no, al
+        # volver a confirmar se crearían otra vez.
+        creados = prev.get("PedidosCreados")
+        if isinstance(creados, list) and creados:
+            model_parms["PedidosCreados"] = creados
 
         # Regla 10: salir en cualquier momento.
         if estado_llm in self.EXIT_STATES or self._usuario_quiere_salir():
@@ -480,6 +497,11 @@ class PedidoPiensoAgent:
 
     def _validar_y_preguntar(self, pedido, model_parms):
         """Llama a validatePedido. Devuelve el pedido normalizado o None (y deja el mensaje)."""
+        # Opcional 2: trozos de un pedido dividido que ya se crearon en Brain. Se conservan
+        # para que al reintentar no se vuelvan a crear.
+        creados = self._prev_parms().get("PedidosCreados")
+        if isinstance(creados, list) and creados:
+            model_parms["PedidosCreados"] = creados
         try:
             resultado = self.validatePedido(pedido)
         except Exception:
@@ -699,14 +721,32 @@ class PedidoPiensoAgent:
         fecha = pedido["FechaPedido"]
         fecha_txt = f"{fecha[6:8]}/{fecha[4:6]}" if len(fecha) == 8 else fecha
         nombre = self._nombre_granja(pedido["Granja"])
-        texto = (
-            f"Granja {pedido['Granja']} {nombre}, lote {pedido['LoteGranja']}, entrega {fecha_txt}. "
-            f"{'. '.join(partes)}. Total {total} kg."
-        )
+        trozos = self._trozos(pedido)
+        if len(trozos) > 1:
+            # Opcional 2: «Son 40000 kg: haré 2 pedidos de 20000 kg.»
+            texto = (
+                f"Granja {pedido['Granja']} {nombre}, lote {pedido['LoteGranja']}, entrega {fecha_txt}. "
+                f"Son {total} kg: haré {len(trozos)} pedidos de {self._kilos_trozos(trozos)} kg. "
+                f"{'. '.join(partes)}."
+            )
+            voz = f"Son {total} kilos para {nombre}, en {len(trozos)} pedidos. ¿Lo confirmo?"
+        else:
+            texto = (
+                f"Granja {pedido['Granja']} {nombre}, lote {pedido['LoteGranja']}, entrega {fecha_txt}. "
+                f"{'. '.join(partes)}. Total {total} kg."
+            )
+            voz = f"Pedido de {total} kilos para {nombre}. ¿Lo confirmo?"
         if pedido.get("Observaciones"):
             texto += f" Obs: {pedido['Observaciones']}."
+        # Opcional 2: si ya se creó algún trozo de un pedido dividido, que el granjero lo sepa.
+        creados = self.chatGPTResponse.get("ModelParms", {}).get("PedidosCreados") or []
+        ids = [c.get("PedidoId") for c in creados if isinstance(c, dict) and c.get("PedidoId") is not None]
+        if ids:
+            ya = (f"Ya está creado el pedido {ids[0]}." if len(ids) == 1
+                  else f"Ya están creados los pedidos {self._lista(ids)}.")
+            texto = f"{ya} {texto}"
+            voz = f"{ya} {voz}"
         texto += " ¿Confirmo?"
-        voz = f"Pedido de {total} kilos para {nombre}. ¿Lo confirmo?"
         return texto, voz
 
     # ------------------------------------------------------------------
@@ -733,6 +773,11 @@ class PedidoPiensoAgent:
             # No debería pasar: validateResponse solo pone accion=create con todo validado.
             model_parms["Estado"] = "PP_CAPTURE"
             self.set_message("Falta revisar el pedido. ¿Lo repasamos?", "Falta revisar el pedido.")
+            return
+
+        trozos = self._trozos(pedido)
+        if len(trozos) > 1:
+            self._crear_trozos(trozos, model_parms)
             return
 
         try:
@@ -770,8 +815,88 @@ class PedidoPiensoAgent:
         """Reglas de negocio: las aplica validaciones.validar_pedido (Samuel).
 
         Devuelve {"ok", "errores", "pregunta", "lotes_candidatos", "pedido_normalizado"}.
+        Si pasa de 27000 kg (opcional 2) se valida entero para dividirlo, y el resultado
+        lleva también `pedidos` con los trozos.
         """
+        if _validar_pedido_real and self._total_kilos(pedido) > opcionales.KILOS_MAX:
+            return _validar_pedido_real(copy.deepcopy(pedido), self.brain_api, dividir=True)
         return _validar_pedido(copy.deepcopy(pedido), self.brain_api)
+
+    # ------------------------------------------------------------------
+    # Opcional 2: pedidos de más de 27000 kg en varios pedidos
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _total_kilos(pedido):
+        return sum(_parse_kilos(lp.get("Kilos")) or 0
+                   for linea in pedido.get("Lineas") or [] for lp in linea.get("LineasPienso") or [])
+
+    def _trozos(self, pedido):
+        """Pedidos que se crearán para `pedido`. dividir_pedido siempre reparte igual el mismo
+        pedido, así que el resumen, la validación y la creación ven los mismos trozos."""
+        if self._total_kilos(pedido) <= opcionales.KILOS_MAX:
+            return [pedido]
+        return opcionales.dividir_pedido(pedido)
+
+    def _kilos_trozos(self, trozos):
+        """«20000» si todos pesan igual; si no, «18001, 18000 y 18000»."""
+        kilos = [str(self._total_kilos(t)) for t in trozos]
+        if len(set(kilos)) == 1:
+            return kilos[0]
+        return self._lista(kilos)
+
+    def _clave_trozo(self, trozo):
+        return json.dumps(self._canon(trozo), ensure_ascii=False)
+
+    def _crear_trozos(self, trozos, model_parms):
+        """Crea los trozos uno a uno. Los ya creados (PedidosCreados) no se repiten.
+
+        Si uno falla: no se anuncia éxito, se dice qué se creó, se sigue en PP_CONFIRM y
+        se guarda lo creado. Solo se cierra la conversación cuando están todos.
+        """
+        creados = [c for c in model_parms.get("PedidosCreados") or [] if isinstance(c, dict)]
+        hechos = {c.get("Clave"): c.get("PedidoId") for c in creados}
+        ids = []
+        for numero, trozo in enumerate(trozos, 1):
+            clave = self._clave_trozo(trozo)
+            if clave in hechos:
+                ids.append(hechos[clave])
+                continue
+            try:
+                resultado = self.createPedido(trozo)
+                pedido_id = (resultado.get("pedido") or {}).get("pedido_id")
+                if pedido_id is None:
+                    raise ValueError(f"Brain no devolvió pedido_id: {resultado}")
+            except Exception:
+                if self.logger:
+                    self.logger.exception("[PedidoPienso] No se pudo crear el pedido %s de %s",
+                                          numero, len(trozos))
+                model_parms["Estado"] = "PP_CONFIRM"
+                if creados:
+                    model_parms["PedidosCreados"] = creados
+                if ids:
+                    hecho = (f"Creado el pedido {ids[0]}." if len(ids) == 1
+                             else f"Creados los pedidos {self._lista(ids)}.")
+                    self.set_message(f"{hecho} El {numero} ha fallado. ¿Lo intento otra vez?",
+                                     f"El pedido {numero} ha fallado. ¿Lo intento otra vez?")
+                else:
+                    self.set_message("No he podido crear el pedido. ¿Lo intento otra vez?",
+                                     "No he podido crearlo. ¿Lo intento otra vez?")
+                return
+            self._log("Pedido %s de %s creado: %s", numero, len(trozos), resultado.get("pedido"))
+            creados.append({"Clave": clave, "PedidoId": pedido_id})
+            model_parms["PedidosCreados"] = creados
+            ids.append(pedido_id)
+
+        total = sum(self._total_kilos(t) for t in trozos)
+        self.set_message(f"Creados {len(ids)} pedidos: {self._lista(ids)}. Total {total} kg.",
+                         f"Creados {len(ids)} pedidos.")
+        self.end_conversation()
+
+    @staticmethod
+    def _lista(valores):
+        valores = [str(v) for v in valores]
+        return valores[0] if len(valores) == 1 else ", ".join(valores[:-1]) + " y " + valores[-1]
 
     def handle_info_state(self, estado):
         """Opcional 1: consultas. Solo leen de Brain; nunca crean ni cambian el pedido."""
