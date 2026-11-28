@@ -5,6 +5,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PedidoPienso.validaciones import (  # noqa: E402
+    ERROR_BRAIN,
     a_kilos,
     etapa_actual,
     kilos_por_silo,
@@ -39,8 +40,19 @@ class TestAKilos(unittest.TestCase):
         self.assertEqual(a_kilos(6000), 6000)
         self.assertEqual(a_kilos("6000.0"), 6000)
 
+    def test_punto_como_separador_de_miles(self):
+        self.assertEqual(a_kilos("6.000"), 6000)
+        self.assertEqual(a_kilos("12.500"), 12500)
+        self.assertEqual(a_kilos("1.000.000"), 1000000)
+        self.assertEqual(a_kilos("6.000,0"), 6000)
+        self.assertEqual(a_kilos(" 6 000 "), 6000)
+
+    def test_numeros_no_se_reinterpretan(self):
+        self.assertEqual(a_kilos(6.0), 6)
+        self.assertIsNone(a_kilos(12.345))
+
     def test_invalidos(self):
-        for valor in ("", None, "abc", "12.5", True, "nan", "inf"):
+        for valor in ("", None, "abc", "12.5", True, "nan", "inf", "6.000,5", "6.00.0"):
             self.assertIsNone(a_kilos(valor), valor)
 
 
@@ -244,10 +256,18 @@ class TestValidarLote(unittest.TestCase):
         self.assertEqual((lote, len(errores)), ("", 1))
 
 
+class ErrorHttp(Exception):
+    """Imita requests.HTTPError: lleva response.status_code."""
+
+    def __init__(self, status_code):
+        super().__init__(status_code)
+        self.response = type("Respuesta", (), {"status_code": status_code})()
+
+
 def brain_falso(farm=None, lots=None, silos=None, program=None, piensos=None):
     def get_farm(granja):
         if farm is None:
-            raise RuntimeError("404")
+            raise ErrorHttp(404)
         return {"farm": farm}
 
     return {
@@ -293,6 +313,14 @@ class TestValidarPedido(unittest.TestCase):
         r = validar_pedido(pedido(("CC-31", [("6000", "1")])), brain_falso(farm=None))
         self.assertFalse(r["ok"])
         self.assertIn("no existe", r["errores"][0])
+
+    def test_get_farm_falla_por_red_no_dice_que_no_existe(self):
+        for error in (ConnectionError("sin red"), TimeoutError("timeout"), ErrorHttp(500)):
+            brain = self.brain()
+            brain["get_farm"] = lambda g, e=error: (_ for _ in ()).throw(e)
+            r = validar_pedido(pedido(("CC-31", [("6000", "1")])), brain)
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["errores"], [ERROR_BRAIN], error)
 
     def test_checklist_2_varios_lotes_pregunta_sin_elegir(self):
         lots = [{"Lote": "03", "Estado": True}, {"Lote": "04", "Estado": True}]
