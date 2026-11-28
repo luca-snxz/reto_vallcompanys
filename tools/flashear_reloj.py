@@ -5,7 +5,8 @@
     python -X utf8 tools/flashear_reloj.py --puerto COM7
 
 Qué hace, en este orden:
-1. Copia watch_chatbot/ a una carpeta temporal. El repo NO se toca.
+1. Copia watch_chatbot/ a la carpeta temporal del sistema (reloj-ratonN, fuera del repo, que
+   NO se toca). build/ se conserva entre cargas para no recompilar el núcleo del ESP32.
 2. En la copia sustituye la X por el número de config.DEVICE_ID (raton8 -> 8) en DEVICE_ID,
    DEFAULT_WIFI_SSID y DEFAULT_WIFI_PASS. Es lo único que permite cambiar la organización en
    esas tres variables (watch_chatbot/GUIA_PERSONALIZACION_RELOJ.md); el resto va tal cual.
@@ -93,18 +94,21 @@ def main(argv=None):
     numero = numero_reloj()
     cli = buscar_cli()
     version = historial.version_codigo()
-    with tempfile.TemporaryDirectory(prefix="reloj-") as tmp:
-        tmp = Path(tmp)
-        sketch = preparar_copia(tmp, numero)
-        build = tmp / "build"
-        print(f"Firmware {version} para raton{numero} (copia temporal: {sketch})", flush=True)
-        if ejecutar(cli, "compile", "-b", FQBN, "--build-path", str(build), str(sketch)) != 0:
-            sys.exit("No compila: el reloj no se ha tocado.")
-        if args.solo_compilar:
-            print("Compila bien (no se ha cargado nada).")
-            return 0
-        if ejecutar(cli, "upload", "-p", args.puerto, "-b", FQBN, "--input-dir", str(build), str(sketch)) != 0:
-            sys.exit("No se ha podido cargar. ¿Está el reloj conectado en " + args.puerto + "?")
+    # Carpeta de trabajo fija fuera del repo: la copia del sketch se rehace cada vez, pero
+    # build/ se conserva y el núcleo del ESP32 no se vuelve a compilar (de >10 min a ~1).
+    trabajo = Path(tempfile.gettempdir()) / f"reloj-raton{numero}"
+    trabajo.mkdir(exist_ok=True)
+    shutil.rmtree(trabajo / "watch_chatbot", ignore_errors=True)
+    sketch = preparar_copia(trabajo, numero)
+    build = trabajo / "build"
+    print(f"Firmware {version} para raton{numero} (copia temporal: {sketch})", flush=True)
+    if ejecutar(cli, "compile", "-b", FQBN, "--build-path", str(build), str(sketch)) != 0:
+        sys.exit("No compila: el reloj no se ha tocado.")
+    if args.solo_compilar:
+        print("Compila bien (no se ha cargado nada).")
+        return 0
+    if ejecutar(cli, "upload", "-p", args.puerto, "-b", FQBN, "--input-dir", str(build), str(sketch)) != 0:
+        sys.exit("No se ha podido cargar. ¿Está el reloj conectado en " + args.puerto + "?")
     carpeta = RAIZ / "registros"
     carpeta.mkdir(exist_ok=True)
     with open(carpeta / "reloj-firmware.txt", "a", encoding="utf-8") as f:
