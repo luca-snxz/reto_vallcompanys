@@ -31,6 +31,35 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   «si no, 31», y la granja como «germans jakesa colomé» sin el número. El matching ya lo
   entiende si le llega la frase entera; que llegue depende del prompt o del agente.
 
+## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
+- Quién: luca-snxz (Luca, vía Claude)
+- Contexto: en el reloj, «quiero poner un recordatorio» dicho a PedidoPienso seguía con el
+  pedido. Brain solo elige agente al empezar la conversación (`GUIA_PARTICIPANTES.md`,
+  «Conversación y cambio de agente»), y «borrar historial» en el reloj solo borra los
+  bocadillos de la pantalla: la conversación en Brain sigue abierta.
+- Decisión:
+  - Si la frase habla de recordatorio, alarma, avísame o despiértame, el código cierra la
+    conversación (aunque el LLM diga otra cosa) y pide repetir la frase, para que Brain se
+    la dé a Recordatorios. Si hay un pedido a medias, antes pregunta «¿Lo dejo?». La
+    clave nueva `CambioAgente` de `ModelParms` guarda el estado de antes: con «no» se vuelve
+    a él tal cual (también al resumen, y el «sí» siguiente crea); si contesta otra cosa,
+    se sigue el pedido. Mientras se pregunta, el estado es `PP_CAPTURE`: un «sí» a «¿Lo
+    dejo?» nunca crea el pedido.
+  - Granja que no se encuentra dos veces seguidas: la segunda vez se enseña la lista de
+    granjas vigentes (`Pendiente` con `no_encontrada`, sin candidatos para que «la octava»
+    no se lea como posición). Silo que no existe: se dice qué silos tiene la granja.
+  - Error de etapa de engorde: se añade qué pienso toca ahora («Ahora toca CC-21 (etapa
+    2).»). Si el granjero insiste y sale el mismo error, se le dice que esa regla no se
+    puede saltar.
+  - Pregunta de otro tema a mitad de pedido («¿cómo se insemina una vaca?»): si no cambia el
+    pedido y no tiene números ni palabras de pedido, se avisa y se repite la pregunta.
+  - Prompt: un dato suelto («van en el silo 1») se guarda en una línea sin pienso.
+- Por qué: los fallos salen de los registros del reloj del 28/11. Cada uno tiene un test
+  que falla sin el arreglo (`tests/test_conversaciones_reloj.py`) y un escenario contra el
+  LLM real (`tools/escenarios.py`, nunca escribe en Brain).
+- Pendiente: lo mismo en Recordatorios («quiero pedir 5000 kilos de pienso»), que es de
+  Eric. Para la demo, decir «salir» antes de cambiar de tarea sigue siendo lo más claro.
+
 ## 2026-11-28: Arreglos de la auditoría de bugs (rama `hector-arreglos-auditoria`)
 - Quién: RecklessCat55 (Héctor, vía Claude)
 - Decisión (PedidoPienso):

@@ -88,6 +88,10 @@ encajan, pregunta cuál.
 En los dos agentes, «salir», «cancelar» o «terminar» cierran la conversación en cualquier
 momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que cambiar.
 
+Brain elige el agente con la primera frase y no lo cambia hasta que la conversación se
+cierra. Si al agente de pienso le piden un recordatorio, cierra él y pide repetir la frase,
+que ya va a Recordatorios; si había un pedido a medias, antes pregunta si lo deja.
+
 ## Qué hay en cada carpeta
 
 | Ruta | Qué es |
@@ -102,6 +106,7 @@ momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que 
 | `Recordatorios/fechas.py` | Fechas, horas y tonos |
 | `Recordatorios/consultas.py` | Listar y cancelar |
 | `tools/chat.py` | Hablar con un agente desde la terminal, sin reloj |
+| `tools/escenarios.py` | Pasa de golpe las frases que el reloj entendía mal, con el LLM real y sin crear nada |
 | `tools/datos.py` | Descarga los datos reales de Brain a `docs/datos/` |
 | `tests/` | Tests unitarios |
 | `docs/` | Decisiones, plan, guion de la demo y el diario de cada uno |
@@ -117,6 +122,7 @@ Hace falta Python 3.11 o 3.12.
 python -m pip install -r requirements.txt
 python tools/chat.py PedidoPienso            # o Recordatorios
 python tools/chat.py PedidoPienso --estado   # enseña también el estado tras cada mensaje
+python tools/escenarios.py --filtro A         # frases difíciles; --repetir 3 porque el LLM varía
 ```
 
 `tools/chat.py` usa el mismo `/agent` y el mismo LLM de Brain que el reloj, pero no registra
