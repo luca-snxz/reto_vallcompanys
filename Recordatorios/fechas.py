@@ -6,7 +6,7 @@ Todas las funciones de parseo devuelven None si el dato no es válido.
 
 import re
 import unicodedata
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 VALID_TONES = ("tono1", "tono2", "tono3")
 DEFAULT_TONE = "tono1"
@@ -295,6 +295,85 @@ def proximo_dia(dia, hoy=None):
         if mes > 12:
             anio, mes = anio + 1, 1
     return None
+
+
+# ----------------------------------------------------------------------
+# Tiempo relativo («en 10 minutos», «dentro de 2 horas», «en media hora»)
+# ----------------------------------------------------------------------
+
+_CANTIDADES = {
+    "un": 1, "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+    "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "quince": 15,
+    "veinte": 20, "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cuarenta y cinco": 45,
+    "cincuenta": 50, "sesenta": 60, "noventa": 90,
+}
+_CANT = r"(\d{1,3}|" + "|".join(sorted(_CANTIDADES, key=len, reverse=True)) + r")"
+_INICIO = r"\b(?:en|dentro de)\s+"
+RE_RELATIVO = re.compile(
+    _INICIO + r"(?:"
+    r"(?P<media_hora>media hora)"
+    r"|(?P<cuarto>un cuarto de hora)"
+    r"|(?P<horas>" + _CANT[1:-1] + r")\s+horas?(?P<y_media>\s+y\s+media)?"
+    r"(?:\s+y\s+(?P<min_extra>" + _CANT[1:-1] + r")\s+minutos?)?"
+    r"|(?P<minutos>" + _CANT[1:-1] + r")\s+minutos?"
+    r")\b"
+)
+
+
+def _cantidad(texto):
+    return int(texto) if texto.isdigit() else _CANTIDADES[texto]
+
+
+def minutos_relativos(texto_normalizado):
+    """Minutos de «en 10 minutos», «dentro de 2 horas», «en hora y media»… o None.
+
+    Solo expresiones relativas a ahora: «a las 10» o «mañana» no cuentan.
+    """
+    m = RE_RELATIVO.search(texto_normalizado)
+    if not m:
+        if re.search(_INICIO + r"(?:una\s+)?hora\s+y\s+media\b", texto_normalizado):
+            return 90
+        if re.search(_INICIO + r"una\s+hora\b", texto_normalizado):
+            return 60
+        return None
+    if m.group("media_hora"):
+        return 30
+    if m.group("cuarto"):
+        return 15
+    if m.group("horas"):
+        total = _cantidad(m.group("horas")) * 60
+        if m.group("y_media"):
+            total += 30
+        if m.group("min_extra"):
+            total += _cantidad(m.group("min_extra"))
+        return total
+    return _cantidad(m.group("minutos"))
+
+
+RE_DIA_EXPLICITO = re.compile(
+    r"\b(?:manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b"
+)
+
+
+def dia_explicito(texto_normalizado, texto_original=""):
+    """True si el usuario nombra un día concreto: «mañana», «el viernes», «el 5 de
+    diciembre», «20/08», «el día 12». «De la mañana» / «por la mañana» no cuentan."""
+    sin_franja = RE_FRANJA_FRASE.sub(" ", texto_normalizado)
+    return bool(
+        RE_DIA_EXPLICITO.search(sin_franja)
+        or mes_dicho(sin_franja)
+        or RE_FECHA_NUMERICA.search(texto_original or "")
+        or dia_sin_mes(texto_normalizado, texto_original)
+    )
+
+
+def sumar_minutos(ahora, minutos):
+    """`ahora` + `minutos`, a minuto exacto y siempre en el futuro.
+    (A las 15:48:30, «en 10 minutos» -> 15:58; «en 1 minuto» -> 15:49 y no 15:48.)"""
+    instante = (ahora + timedelta(minutes=minutos)).replace(second=0, microsecond=0)
+    if instante <= ahora:
+        instante += timedelta(minutes=1)
+    return instante
 
 
 def combinar(fecha, hora):

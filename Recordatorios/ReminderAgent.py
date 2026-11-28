@@ -253,11 +253,22 @@ class ReminderAgent:
             self.set_estado(llm_estado)
             return
 
-        # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
-        self.resolver_dia_sin_mes(reminder)
-
-        # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
-        pendiente = self.resolver_franja(reminder)
+        # «en 10 minutos», «dentro de 2 horas»: lo calcula el código desde ahora (no el LLM).
+        # Salvo que sea parte del mensaje («mañana a las 8 que el camión llega en una hora»):
+        # entonces manda la hora que el usuario dijo.
+        minutos = fechas.minutos_relativos(texto)
+        if minutos is not None and self.relativo_es_parte_del_mensaje(reminder, texto):
+            minutos = None
+        if minutos is not None:
+            instante = fechas.sumar_minutos(self.ahora(), minutos)
+            reminder["Fecha"] = instante.strftime(fechas.FORMATO_FECHA)
+            reminder["Hora"] = instante.strftime(fechas.FORMATO_HORA)
+            pendiente = None  # una hora relativa no es ambigua: no se pregunta mañana/tarde
+        else:
+            # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
+            self.resolver_dia_sin_mes(reminder)
+            # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
+            pendiente = self.resolver_franja(reminder)
         if pendiente:
             self.chatGPTResponse["ModelParms"]["PendienteHora"] = pendiente
             reminder["Hora"] = ""
@@ -310,6 +321,20 @@ class ReminderAgent:
             self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
             return
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
+
+    @staticmethod
+    def relativo_es_parte_del_mensaje(reminder, texto):
+        """True si «en una hora» NO es cuándo debe sonar, sino parte de lo que dice el aviso.
+
+        - La expresión está dentro del Texto que ha extraído el LLM («el camión llega en una
+          hora»), o
+        - el usuario ha dicho además una hora concreta («a las 8», «a las 7 de la tarde»), o
+        - ha nombrado un día concreto («mañana», «el viernes», «el 5 de diciembre»).
+        En esos casos manda la fecha y hora explícitas, no «ahora + X».
+        """
+        en_texto = fechas.minutos_relativos(normalizar_frase(reminder.get("Texto"))) is not None
+        hora_explicita = fechas.hora_dicha(texto) is not None
+        return en_texto or hora_explicita or fechas.dia_explicito(texto, texto)
 
     def gestionar_cancelacion(self, prev_estado, llm_estado, texto):
         """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.
@@ -487,7 +512,49 @@ class ReminderAgent:
             self.handle_info_state()
         elif estado == "REM_CANCEL":
             self.handle_cancel_state()
+        elif estado == "REM_CONFIRM":
+            self.avisar_coincidencias()  # solo lee de Brain: nunca crea nada
         # REM_WAITING_REQUEST, REM_CAPTURE, REM_CONFIRM: nunca se crea nada.
+
+    def avisar_coincidencias(self):
+        """Mejora: antes de confirmar, avisa si ya hay uno igual ese día o otro a esa hora.
+
+        Solo avisa: el usuario decide con su «sí» como siempre. Si Brain falla al listar,
+        se enseña el resumen sin aviso (no se bloquea la creación por no poder comprobarlo).
+        """
+        reminder = self.chatGPTResponse["ModelParms"]["Reminder"]
+        fecha = fechas.parse_fecha(reminder.get("Fecha"))
+        hora = fechas.parse_hora(reminder.get("Hora"))
+        if not fecha or not hora:
+            return
+        cuando = fechas.combinar(fecha, hora)
+        try:
+            pendientes, _ = self.pendientes(limit=50)
+        except Exception as error:
+            if self.logger:
+                self.logger.warning("No se pudo comprobar duplicados: %s", error)
+            return
+        duplicados, choques = consultas.coincidencias(pendientes, cuando, reminder.get("Texto"))
+        hoy = self.ahora().date()
+        resumen = self.chatGPTResponse["Message_text"].replace("\n¿Lo creo?", "")
+        if duplicados:
+            otro = duplicados[0]
+            cuando_otro = consultas.cuando_hablado(consultas.instante(otro), hoy)
+            etiqueta = consultas.etiqueta(otro)
+            self.set_message(
+                f'Ojo: ya tienes "{etiqueta}" {cuando_otro} (#{otro.get("reminder_id")}).\n'
+                f"{resumen}\n¿Creo otro igual?",
+                f"Ojo, ya tienes {etiqueta} {cuando_otro}. ¿Creo otro igual?",
+            )
+        elif choques:
+            otro = choques[0]
+            etiqueta = consultas.etiqueta(otro)
+            hora_txt = fechas.hora_legible(cuando)
+            self.set_message(
+                f'A las {hora_txt} ya suena "{etiqueta}" (#{otro.get("reminder_id")}).\n'
+                f"{resumen}\n¿Lo pongo igualmente?",
+                f"A esa hora ya suena {etiqueta}. ¿Lo pongo igualmente?",
+            )
 
     def handle_create_state(self):
         parms = self.chatGPTResponse["ModelParms"]
