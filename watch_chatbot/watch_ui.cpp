@@ -199,6 +199,10 @@ String statusBarLabel(UiStatusKind kind) {
     case UI_STATUS_REMINDER: return "PWR cierra el aviso";
     default: break;
   }
+  if (statusText.startsWith("Volumen ")) {
+    // El aviso trae el valor interno del chip; se ensena el que ve el usuario.
+    return "Volumen " + String(speakerVolumePercent) + "%";
+  }
   String text = singleLineStatus(statusText);
   return trimmedServerMessage(text, kStatusBarMaxChars);
 }
@@ -399,8 +403,24 @@ void drawChatBackdrop() {
   );
 }
 
+// Curva de volumen del altavoz.
+// El firmware llama aqui para saber que valor mandar al chip de audio (ES8311).
+// Ese chip esta a 0 dB en el 75 %. Por encima amplifica en digital y satura
+// (+6 dB al 80 %, +32 dB al 100 %); por debajo, cada paso del 5 % baja 6,4 dB.
+// Aqui el 5-100 % que ve el usuario se reparte entre -27 dB y +3 dB, en pasos
+// de unos 1,6 dB: el maximo suena fuerte sin saturar y los pasos son suaves.
 int currentSpeakerVolume() {
-  return speakerVolumePercent;
+  const float minDb = -27.0f;
+  const float maxDb = 3.0f;
+  const int userPercent = constrain(speakerVolumePercent, AUDIO_VOLUME_MIN, AUDIO_VOLUME_MAX);
+  const float position = (float)(userPercent - AUDIO_VOLUME_MIN) / (float)(AUDIO_VOLUME_MAX - AUDIO_VOLUME_MIN);
+  const float targetDb = minDb + ((maxDb - minDb) * position);
+
+  // Registro del chip: 191 (0xBF) = 0 dB, y cada unidad son 0,5 dB.
+  const int targetRegister = 191 + (int)lroundf(targetDb * 2.0f);
+  // es8311_voice_volume_set hace registro = porcentaje * 256 / 100 - 1; se invierte.
+  const int codecPercent = (((targetRegister + 1) * 100) + 255) / 256;
+  return constrain(codecPercent, 1, 100);
 }
 
 String singleLineStatus(const String& text) {
