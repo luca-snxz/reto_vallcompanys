@@ -33,6 +33,11 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   - Pregunta de otro tema a mitad de pedido («¿cómo se insemina una vaca?»): si no cambia el
     pedido y no tiene números ni palabras de pedido, se avisa y se repite la pregunta.
   - Prompt: un dato suelto («van en el silo 1») se guarda en una línea sin pienso.
+  - Palabras que detectan un recordatorio: recordatorio, recuérdame, que me recuerdes,
+    recordar, alarma, alerta, aviso, avísame, despiértame, temporizador. «Avisa» no, porque
+    «que avise el camionero» es una observación del pedido.
+  - Prompt: granja y pienso se copian enteros, con la alternativa («GC 33, si no, 31») y el
+    número junto al nombre, para que el matching (PR #32) pueda preguntar bien.
 - Por qué: los fallos salen de los registros del reloj del 28/11. Cada uno tiene un test
   que falla sin el arreglo (`tests/test_conversaciones_reloj.py`) y un escenario contra el
   LLM real (`tools/escenarios.py`, nunca escribe en Brain).
