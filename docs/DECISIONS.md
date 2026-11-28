@@ -10,6 +10,20 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28 — Opcionales que quedan: quién los hace
+- Quién: luca-snxz (vía Claude)
+- Decisión:
+  - **Héctor**: opcionales 2 (dividir pedidos > 27000 kg) y 4 (piensos secundarios) de
+    PedidoPienso. Para ellos puede tocar `PedidoPienso/validaciones.py` (de Samuel) y, solo en
+    `validatePedido`/`_validar_y_preguntar`, `_resumen`, `processResponse` (crear) y
+    `createPedido`, `PedidoPienso/PedidoPiensoAgent.py` (de Luca). Sin cambiar estados ni la
+    estructura del JSON; las claves nuevas de `ModelParms` se anotan aquí.
+  - **Eric**: opcionales 1 y 2 de Recordatorios (listar y cancelar por `ReminderId`).
+  - Samuel revisa las PR de Héctor que tocan `validaciones.py`.
+  - Detalle en `docs/tareas/RecklessCat55.md` § 3 y `docs/tareas/epl1185.md` § 4.
+- Por qué: las dos tocan las reglas de Samuel; Héctor ya tiene `dividir_pedido` y
+  `validar_secundario` en `opcionales.py`.
+
 ## 2026-11-28 — Entrega: fork de la plantilla al final ⚠️ ACORDARSE AL ENTREGAR
 - Quién: equipo (anotado por luca-snxz vía Claude)
 - Decisión: seguimos trabajando en este repo privado. **Al final** se crea un fork público de
