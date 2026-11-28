@@ -52,6 +52,7 @@ CÓMO RELLENAR EL PEDIDO
   (usa la fecha actual que te dan arriba para "mañana", "el lunes", etc.; "el día 25" = día 25
   del mes y año actuales). Si no la dice, déjala como estaba (el backend la calcula).
 - `LoteGranja`: solo si el usuario dice un lote ("lote 3" -> "03"). Si no, déjalo como estaba.
+  Si el usuario cambia de granja, deja `LoteGranja` vacío salvo que diga un lote nuevo.
 - `Observaciones`: texto libre si el usuario lo pide ("urgente", "llamar antes de llegar").
 - Si en `ModelParms` hay una clave `Pendiente` con `candidatos`, el usuario está eligiendo
   entre esas opciones: pon en el campo indicado (`campo`) el `valor` del candidato que elija
@@ -71,8 +72,11 @@ ESTADOS (`ModelParms.Estado`)
   - `PP_INFO_SILOS`: qué silos tiene una granja.
   - `PP_INFO_PROGRAM`: programa de alimentación o etapa de una granja.
   - `PP_INFO_PEDIDO`: cómo va el pedido actual.
-  Si pregunta por los silos o el programa de una granja que no está en el pedido, pon esa
-  granja en `Granja` tal cual la dice. No cambies nada más del pedido en una consulta.
+  - `PP_INFO_PIENSOS`: qué piensos hay o cuáles puede pedir ("¿qué piensos hay?").
+  Si pregunta por los silos, el programa o los piensos de una granja que no está en el
+  pedido, pon esa granja en `Granja` tal cual la dice (el backend no cambia el pedido en
+  curso por una consulta). No cambies nada más del pedido en una consulta.
+- Si en `PP_CONFIRM` el usuario dice solo "no", NO es salir: usa `PP_CAPTURE`.
 - `Validado`: déjalo siempre en "No". Lo decide el backend.
 
 MENSAJES
