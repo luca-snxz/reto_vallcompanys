@@ -61,6 +61,24 @@ _AFIRMATIVOS = {
     "d acord", "dacord", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "si d acord",
 }
 
+# Regla 9 (issue #41): un «sí» dicho de otras formas («sí sí», «perfecto, gracias», «vale,
+# créalo», «inténtalo otra vez»). Vale si la frase tiene al menos una palabra de «sí» y TODAS
+# las demás son de esta lista: así «sí, ¿y cuándo llega?» o «gracias» no crean nada.
+_SI_NUCLEO = {
+    "si", "vale", "ok", "okay", "okey", "confirmo", "confirma", "confirmalo", "confirmar",
+    "confirmado", "adelante", "correcto", "perfecto", "claro", "hazlo", "venga", "dale",
+    "exacto", "genial", "bien", "crealo", "pidelo", "mandalo", "envialo", "intentalo",
+    "reintentalo", "reintenta", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "dacord",
+}
+_SI_FRASES = ("de acuerdo", "d acord", "esta bien", "por supuesto",
+              "vuelve a intentarlo", "me parece bien")
+_SI_RELLENO = {
+    "pues", "bueno", "y", "ya", "el", "lo", "la", "pedido", "pedidos", "todo", "asi", "muy",
+    "por", "favor", "gracias", "de", "acuerdo", "d", "acord", "esta", "supuesto",
+    "eso", "es", "otra", "vez", "vuelve", "a", "intentarlo", "me", "parece", "crea", "haz",
+    "pide", "manda", "envia", "mismo", "ese", "este",
+}
+
 
 # Lo que es del agente de Recordatorios. Brain solo elige agente al empezar la conversación
 # (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no cerramos, el granjero que
@@ -434,8 +452,17 @@ class PedidoPiensoAgent:
         return bool(palabras & _PALABRAS_SALIR) and palabras <= (_PALABRAS_SALIR | relleno)
 
     def _usuario_afirma(self):
+        """El usuario dice «sí» y nada más. Es lo ÚNICO que crea un pedido (regla 9): el
+        `PP_CREATE` del LLM no cuenta (issue #41). Ante la duda, False: solo se repregunta."""
         texto = _normalizar(self.userMessageText)
-        return texto in _AFIRMATIVOS
+        if texto in _AFIRMATIVOS:
+            return True
+        palabras = texto.split()
+        # Una pregunta («vale, ¿y el precio?») nunca es un «sí».
+        if not palabras or "?" in str(self.userMessageText or "") or self._usuario_niega():
+            return False
+        hay_si = bool(set(palabras) & _SI_NUCLEO) or any(f in texto for f in _SI_FRASES)
+        return hay_si and set(palabras) <= (_SI_NUCLEO | _SI_RELLENO)
 
     def _usuario_niega(self):
         # Una duda en CUALQUIER parte de la frase («vale, no, espera») frena la creación.
@@ -713,17 +740,19 @@ class PedidoPiensoAgent:
             return
         model_parms["Pedido"] = [pedido]
 
-        # Regla 9: solo se crea si el usuario confirma el MISMO resumen que se le enseñó.
+        # Regla 9: solo se crea si el usuario confirma el MISMO resumen que se le enseñó, y
+        # eso ya se ha mirado arriba con _usuario_afirma(). Aquí NUNCA se crea: aunque el LLM
+        # diga PP_CREATE, «¿y cuándo llega el camión?» o «gracias» no son un «sí» (issue #41).
+        sin_respuesta = False
         if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict):
             mismo = self._canon(pedido) == self._canon(validado_prev)
             if mismo and self._usuario_niega():
                 model_parms["Estado"] = "PP_CAPTURE"
                 self.set_message("Vale. ¿Qué quieres cambiar?", "Vale, ¿qué cambio?")
                 return
-            if mismo and estado_llm == "PP_CREATE" and not self._usuario_niega():
-                self._pasar_a_crear(copy.deepcopy(validado_prev), model_parms)
-                return
+            # Mismo pedido y ni «sí» ni «no»: se vuelve a enseñar el resumen (abajo).
             # Si cambió algo, se revalida abajo y se enseña un resumen nuevo.
+            sin_respuesta = mismo
 
         # Captura / corrección: validar y, si está bien, enseñar el resumen.
         # Los lotes ofrecidos eran de una granja concreta: si ha cambiado, no valen.
@@ -738,6 +767,9 @@ class PedidoPiensoAgent:
         model_parms["Estado"] = "PP_CONFIRM"
         model_parms["Validado"] = "Si"
         texto, voz = self._resumen(pedido_ok)
+        if sin_respuesta:
+            texto = f"Aún no está creado. {texto}"
+            voz = f"Aún no lo he creado. {voz}"
         self.set_message(texto, voz, tarjetas.CONFIRMA)
 
     def _pasar_a_crear(self, pedido, model_parms):
