@@ -1,0 +1,120 @@
+{
+  "farm": {
+    "Granja": "0004",
+    "Localidad": "VALENCIA",
+    "Nombre": "La Pradera",
+    "TipoGranja": "ENGORDE",
+    "Vigente": true
+  },
+  "lotes": {
+    "count": 3,
+    "device_id": "raton8",
+    "granja": "0004",
+    "lots": [
+      {
+        "Cantidad": 1500,
+        "Estado": false,
+        "FechaEntrada": "2025-03-03T00:00:00",
+        "Granja": "0004",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 1620,
+        "Estado": false,
+        "FechaEntrada": "2025-11-10T00:00:00",
+        "Granja": "0004",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 1580,
+        "Estado": false,
+        "FechaEntrada": "2026-06-25T00:00:00",
+        "Granja": "0004",
+        "Lote": "03"
+      }
+    ]
+  },
+  "silos": {
+    "count": 4,
+    "device_id": "raton8",
+    "granja": "0004",
+    "silos": [
+      {
+        "Capacidad": 9000,
+        "Granja": "0004",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 11000,
+        "Granja": "0004",
+        "Silo": "2"
+      },
+      {
+        "Capacidad": 14000,
+        "Granja": "0004",
+        "Silo": "3"
+      },
+      {
+        "Capacidad": 16000,
+        "Granja": "0004",
+        "Silo": "4"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0004",
+    "program": {
+      "farm": {
+        "Granja": "0004",
+        "Localidad": "VALENCIA",
+        "Nombre": "La Pradera",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "program_type": "ENGORDE",
+      "rows": [
+        {
+          "Descripcion": "Crecimiento medicado",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "1",
+          "Granja": "0004",
+          "Pienso": "CL-02",
+          "Prevista": 5800.0,
+          "Real": 5750.0
+        },
+        {
+          "Descripcion": "Prestarter engorde",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "2",
+          "Granja": "0004",
+          "Pienso": "CC-21",
+          "Prevista": 13000.0,
+          "Real": 13100.0
+        },
+        {
+          "Descripcion": "Crecimiento engorde",
+          "Desvio": 40.0,
+          "DesvioInf": 25.0,
+          "Etapa": "3",
+          "Granja": "0004",
+          "Pienso": "CC-31",
+          "Prevista": 24000.0,
+          "Real": 23800.0
+        },
+        {
+          "Descripcion": "Acabado engorde",
+          "Desvio": 50.0,
+          "DesvioInf": 25.0,
+          "Etapa": "4",
+          "Granja": "0004",
+          "Pienso": "CC-41",
+          "Prevista": 34000.0,
+          "Real": 17600.0
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "farm": {
+    "Granja": "0011",
+    "Localidad": "CASTELLON",
+    "Nombre": "Masia La Font",
+    "TipoGranja": "MADRES",
+    "Vigente": true
+  },
+  "lotes": {
+    "count": 3,
+    "device_id": "raton8",
+    "granja": "0011",
+    "lots": [
+      {
+        "Cantidad": 560,
+        "Estado": false,
+        "FechaEntrada": "2025-02-11T00:00:00",
+        "Granja": "0011",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 600,
+        "Estado": false,
+        "FechaEntrada": "2025-10-01T00:00:00",
+        "Granja": "0011",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 625,
+        "Estado": true,
+        "FechaEntrada": "2026-06-21T00:00:00",
+        "Granja": "0011",
+        "Lote": "03"
+      }
+    ]
+  },
+  "silos": {
+    "count": 5,
+    "device_id": "raton8",
+    "granja": "0011",
+    "silos": [
+      {
+        "Capacidad": 8500,
+        "Granja": "0011",
+        "Silo": "1"
+      },
+      {
+        "Capacidad": 10000,
+        "Granja": "0011",
+        "Silo": "2"
+      },
+      {
+        "Capacidad": 11500,
+        "Granja": "0011",
+        "Silo": "3"
+      },
+      {
+        "Capacidad": 13500,
+        "Granja": "0011",
+        "Silo": "4"
+      },
+      {
+        "Capacidad": 16000,
+        "Granja": "0011",
+        "Silo": "5"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0011",
+    "program": {
+      "farm": {
+        "Granja": "0011",
+        "Localidad": "CASTELLON",
+        "Nombre": "Masia La Font",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "program_type": "MADRES",
+      "rows": [
+        {
+          "Descripcion": "Reposicion madres",
+          "Granja": "0011",
+          "Pienso": "CM-20",
+          "Silo": "1"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0011",
+          "Pienso": "CM-30",
+          "Silo": "2"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0011",
+          "Pienso": "CM-30",
+          "Silo": "3"
+        },
+        {
+          "Descripcion": "Lactacion madres",
+          "Granja": "0011",
+          "Pienso": "CM-40",
+          "Silo": "4"
+        },
+        {
+          "Descripcion": "Gestacion madres",
+          "Granja": "0011",
+          "Pienso": "CM-30",
+          "Silo": "4"
+        },
+        {
+          "Descripcion": "Lactacion madres",
+          "Granja": "0011",
+          "Pienso": "CM-40",
+          "Silo": "5"
+        }
+      ]
+    }
+  }
+}
