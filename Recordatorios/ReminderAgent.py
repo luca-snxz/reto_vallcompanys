@@ -46,6 +46,13 @@ RE_CONSULTA = re.compile(
     r"tengo (?:algo|algun|alguna|recordatorios|alarmas|avisos)"
     r")\b"
 )
+# Pedir que se cree algo: con esto no es una consulta («tengo algo mañana a las 9,
+# recuérdamelo» es crear, no listar).
+# Solo órdenes: «¿qué tengo programado / apuntado mañana?» sigue siendo consultar.
+RE_CREAR = re.compile(
+    r"\b(?:recuerda(?:me|melo|lo)?|avisa(?:me|melo)?|apunta(?:me|lo)?|anota(?:me|lo)?|"
+    r"pon(?:me|lo)?|crea(?:me|lo)?|programa(?:me|lo)?)\b"
+)
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
@@ -255,7 +262,8 @@ class ReminderAgent:
             return
         if RE_CANCELAR_UNO.search(texto):
             llm_estado = "REM_CANCEL"
-        elif RE_CONSULTA.search(texto):
+        elif (RE_CONSULTA.search(texto) and not RE_CREAR.search(texto)
+              and fechas.hora_dicha(texto) is None):
             # «¿Qué tengo mañana?»: el LLM a veces lo toma por un recordatorio para mañana.
             llm_estado = "REM_INFO_LIST"
 
@@ -384,10 +392,22 @@ class ReminderAgent:
         - el usuario ha dicho además una hora concreta («a las 8», «a las 7 de la tarde»), o
         - ha nombrado un día concreto («mañana», «el viernes», «el 5 de diciembre»).
         En esos casos manda la fecha y hora explícitas, no «ahora + X».
+        La hora y el día se buscan fuera del texto del aviso: en «en 10 minutos dar de comer
+        a las 2 vacas» el «a las 2» no es una hora.
         """
         en_texto = fechas.minutos_relativos(normalizar_frase(reminder.get("Texto"))) is not None
-        hora_explicita = fechas.hora_dicha(texto) is not None
-        return en_texto or hora_explicita or fechas.dia_explicito(texto, texto)
+        resto = ReminderAgent.quitar_aviso(reminder, texto)
+        hora_explicita = fechas.hora_dicha(resto) is not None
+        return en_texto or hora_explicita or fechas.dia_explicito(resto, resto)
+
+    @staticmethod
+    def quitar_aviso(reminder, texto):
+        """El mensaje (normalizado) sin el texto del aviso que ha extraído el LLM, para buscar
+        la hora fuera de él: en «dar de comer a las 2 vacas mañana a las 9» la hora es la 9."""
+        aviso = normalizar_frase(reminder.get("Texto"))
+        if not aviso or aviso not in texto:
+            return texto
+        return re.sub(r"\s+", " ", texto.replace(aviso, " ")).strip()
 
     def gestionar_cancelacion(self, prev_estado, llm_estado, texto):
         """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.
@@ -437,8 +457,12 @@ class ReminderAgent:
         """
         texto = normalizar_frase(self.userMessageText)
         pendiente = str(self.prev_parms().get("PendienteHora") or "")
+        # La hora se busca fuera del texto del aviso («dar de comer a las 2 vacas mañana a las
+        # 9» -> la 9). Si fuera no queda ninguna, se mira el mensaje entero: más vale preguntar.
+        sin_aviso = self.quitar_aviso(reminder, texto)
+        frase_horas = sin_aviso if fechas.hora_dicha(sin_aviso) is not None else texto
         # Con una corrección («a las 2, no, a las 3 de la tarde») vale la hora corregida.
-        hora_texto, desde = fechas.hora_que_vale(texto)
+        hora_texto, desde = fechas.hora_que_vale(frase_horas)
         if hora_texto is None and not pendiente:
             # Respuesta solo con la hora a «¿A qué hora?»: «5» o «cinco» también es ambigua.
             # Antes se aceptaba como 05:00 sin preguntar (auditoría).
@@ -451,8 +475,8 @@ class ReminderAgent:
                 return None  # «a las 21», «a las 0»: el LLM ya la tiene en 24h
             # Las 12 quedan como base 0:MM y van con mediodía/noche en vez de mañana/tarde.
             base = fechas.base_12h(reminder["Hora"], hora_texto)
-            franja = fechas.franja_para(base, texto[desde:], estricta=True) or (
-                fechas.franja_para(base, texto, estricta=True) if desde else None
+            franja = fechas.franja_para(base, frase_horas[desde:], estricta=True) or (
+                fechas.franja_para(base, frase_horas, estricta=True) if desde else None
             )
             if franja:
                 reminder["Hora"] = fechas.aplicar_franja(base, franja)

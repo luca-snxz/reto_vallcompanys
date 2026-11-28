@@ -1032,6 +1032,55 @@ class TestLasDoce(unittest.TestCase):
         self.assertEqual(estado(r), "REM_CONFIRM")
 
 
+class TestHoraFueraDelAviso(unittest.TestCase):
+    """Un número dentro del texto del aviso («a las 2 vacas») no es la hora."""
+
+    def rem(self, r):
+        return r["agent_state"]["ModelParms"]["Reminder"]
+
+    def test_numero_en_el_aviso_no_pisa_la_hora(self):
+        casos = (
+            ("recuérdame dar de comer a las 2 vacas mañana a las 9 de la mañana",
+             "dar de comer a las 2 vacas", "29-11-2026", "09:00"),
+            ("recuérdame dar de comer a las 12 vacas mañana a las 9 de la mañana",
+             "dar de comer a las 12 vacas", "29-11-2026", "09:00"),
+            ("recuérdame llamar a las 3 personas del equipo el lunes a las 10 de la mañana",
+             "llamar a las 3 personas del equipo", "30-11-2026", "10:00"),
+            ("recuérdame vacunar a las 5 cerdas mañana a las 17:00",
+             "vacunar a las 5 cerdas", "29-11-2026", "17:00"),
+            ("recuérdame a las 5 de la tarde dar de comer a las 2 vacas mañana",
+             "dar de comer a las 2 vacas", "29-11-2026", "17:00"),
+        )
+        for frase, texto, fecha, hora in casos:
+            r, _ = turno(frase, llm(texto=texto, fecha=fecha, hora=hora))
+            self.assertEqual(estado(r), "REM_CONFIRM", frase)
+            self.assertEqual((self.rem(r)["Fecha"], self.rem(r)["Hora"]), (fecha, hora), frase)
+
+    def test_relativo_con_numero_en_el_aviso(self):
+        r, _ = turno("recuérdame en 10 minutos dar de comer a las 2 vacas",
+                     llm(texto="dar de comer a las 2 vacas", fecha="28-11-2026", hora="02:00"))
+        self.assertEqual((self.rem(r)["Fecha"], self.rem(r)["Hora"]), ("28-11-2026", "12:10"))
+
+    def test_si_el_llm_mete_la_hora_en_el_texto_se_sigue_preguntando(self):
+        # Fuera del aviso no queda ninguna hora: se mira el mensaje entero (más vale preguntar).
+        r, _ = turno("recuérdame regar a las 2 mañana",
+                     llm(texto="regar a las 2", fecha="29-11-2026", hora="02:00"))
+        self.assertEqual(r["reply"], "¿A las 2 de la mañana o de la tarde?")
+
+    def test_pedir_crear_no_es_consultar(self):
+        for frase in ("tengo algo que hacer mañana a las 9 de la mañana, recuérdamelo",
+                      "tengo algo mañana a las 9 de la mañana, avísame"):
+            r, brain = turno(frase, llm(texto="algo", fecha="29-11-2026", hora="09:00"))
+            self.assertEqual(estado(r), "REM_CONFIRM", frase)
+            self.assertEqual(brain.creados, [], frase)
+
+    def test_programado_y_apuntado_son_consultas(self):
+        for frase in ("¿qué tengo programado mañana?", "¿qué tengo apuntado mañana?"):
+            r, _ = turno(frase, llm("REM_CAPTURE", fecha="29-11-2026"), None, FakeBrain(pendientes=[REGAR]))
+            self.assertEqual(estado(r), "REM_INFO_LIST", frase)
+            self.assertEqual(r["reply"], "Mañana: 1\n#12 regar 09:00", frase)
+
+
 class TestConsultarPorDia(unittest.TestCase):
     """Mejora: «¿qué tengo mañana?» lista solo los de ese día (AHORA = sábado 28/11/2026)."""
 
