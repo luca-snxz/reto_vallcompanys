@@ -3,9 +3,9 @@
 Generados con `python tools/datos.py` (solo lecturas GET; no registra nada en Brain).
 Vuelve a ejecutarlo si Brain cambia. Archivos:
 
-- `granjas.json` — `get_farms(vigente_only=False)` (12 granjas).
-- `piensos.json` — `get_piensos()` (14 piensos).
-- `granjas/<codigo>.json` — por granja: `farm`, `lotes`, `silos` y `programa`.
+- `granjas.json`: `get_farms(vigente_only=False)` (12 granjas).
+- `piensos.json`: `get_piensos()` (14 piensos).
+- `granjas/<codigo>.json`: `farm`, `lotes`, `silos` y `programa` de cada granja.
 
 ## Casos del checklist
 
@@ -33,7 +33,7 @@ Vuelve a ejecutarlo si Brain cambia. Archivos:
 
 ## Piensos
 
-- ENGORDE (`Etapa` 1–4): CL-01, CL-02, CL-03 (medicados), CC-21, CC-22, CC-31, CC-32, CC-41, CC-42.
+- ENGORDE (`Etapa` 1-4): CL-01, CL-02, CL-03 (medicados), CC-21, CC-22, CC-31, CC-32, CC-41, CC-42.
   Ojo: el mismo código puede aparecer en varias etapas (CL-01 en 1 y 2, CL-03 en 1 y 4).
 - MADRES (`Etapa` = null): CM-20 Reposición, CM-30 Gestación, CM-40 Lactación.
 - Medicados: CL-01, CL-02, CL-03 (no permitidos en la última etapa).
