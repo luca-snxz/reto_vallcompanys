@@ -73,6 +73,35 @@ Estado entre mensajes: claves extra dentro de ModelParms (Brain guarda agent_sta
 Los P0 no son arquitectura: son reglas obligatorias y ya tienen ficha. Están aquí porque comparten
 causa (sección 3) y la forma de arreglarlos debería ser la misma en los dos agentes.
 
+### ¿Es cosa nuestra o un límite de la plantilla de Vall Companys?
+
+Comprobado contra la plantilla original (commit `903a639`, copia sin cambios de
+`Vallcompanys-IA/reto_vallcompanys@0411a53`):
+
+- La plantilla traía los dos agentes como **esqueletos** (139 y 136 líneas): `validateResponse`,
+  `processResponse`, `validatePedido` y `createPedido` eran `raise NotImplementedError`. Toda la
+  lógica que se critica aquí la hemos escrito nosotros.
+- `app.py`, `call_LLM.py`, las guías y los `REGLAS_*.md` **no se han tocado** desde la plantilla
+  (`git diff 903a639 HEAD` sobre ellos sale vacío). Ninguno de los arreglos pide tocarlos.
+
+| Punto | ¿De quién? | Por qué |
+|---|---|---|
+| #41 crear sin «sí» | **Nuestro** | La línea es nuestra (`0081703`). La organización avisa de que el LLM puede equivocarse: «El backend decide si un pedido puede crearse realmente» (prompt de la plantilla) y «solo a `PP_CREATE` cuando el usuario confirme ese resumen» (`GUIA_PEDIDO_PIENSO.md`). Que el LLM diga `PP_CREATE` sin motivo es lo esperado; fiarse de él es fallo nuestro. |
+| #42 cancelar otro id | **Nuestro** | Cancelar es un opcional que implementamos nosotros sobre `cancel_reminder(reminder_id)`. El helper hace lo que se le pide. |
+| #43 salir de un dividido a medias | **Nuestro, sobre un límite de Brain** | Brain crea un pedido por llamada y no tiene transacción: si falla el segundo trozo, el primero ya existe y no se puede deshacer (no hay helper para anular pedidos). Eso no lo podemos cambiar. Lo que sí es nuestro es decirle la verdad al granjero (la guía: no anunciar éxito sin respuesta de éxito, y tampoco decir «no se ha pedido nada» si algo se creó). |
+| #46 stubs | **Nuestro** | Los pusimos al empezar para trabajar en paralelo (`0081703`); la plantilla no los traía. |
+| #47 duplicados | **Nuestro** | Cada copia es de una rama nuestra (`etapa_actual`: `fe43335` y `2b8af12`). |
+| #48 orden de `validateResponse` | **Nuestro** | La plantilla solo define el ciclo de `app.py` (validar → procesar → responder); el orden de dentro es nuestro. |
+| #49 agentes grandes | **Nuestro** | 139 → 1560 líneas y 136 → 1468, todo código nuestro. |
+| `CambioAgente` y «¿Lo dejo?» | **Límite de la organización** (lo rodeamos) | `GUIA_PARTICIPANTES.md`, «Conversación y cambio de agente»: Brain elige agente solo con el primer mensaje y no cambia solo. Por eso cada agente detecta lo del otro y cierra la conversación. No es un fallo que arreglar. |
+| Recordatorios importa de `PedidoPienso/` | **Límite de la organización** (aceptado) | La guía pide todo dentro de las carpetas de los agentes; no hay sitio para una carpeta común. |
+| El LLM se equivoca con números, nombres y estados | **Límite de la organización** (lo rodeamos) | La guía lo dice: «El LLM no garantiza que un dato exista» aunque devuelva `Validado = "Si"`. Por eso todo se revalida en código. |
+
+Conclusión: **todo lo que hay en la tabla de prioridades es nuestro y se arregla en nuestros
+archivos**, sin tocar nada de la organización. Lo único que viene de la plantilla son límites de
+diseño (un agente por conversación, sin transacciones en Brain, LLM poco fiable) que ya estamos
+rodeando y que conviene **explicar en la demo**, no «arreglar».
+
 ### A. Quitar los stubs de `PedidoPiensoAgent.py`
 
 - **Qué hay:** `PedidoPiensoAgent.py` líneas 7–26 importan `validaciones` y `matching` dentro de
