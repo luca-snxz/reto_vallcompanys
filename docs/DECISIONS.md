@@ -10,6 +10,27 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Mover o posponer un recordatorio que ya existe (clave `PendienteMover`)
+- Quién: epl1185 (Eric, vía Claude)
+- Decisión:
+  - «Pasa el de regar a las 10», «retrasa el de vacunar media hora», «adelántalo una hora»,
+    «mueve el 14 al viernes». Lo reconoce el código (verbo de mover + cuál), no el LLM. Cuál:
+    por número o por texto; si encajan varios, pregunta «¿Cuál muevo?» (nunca elige él).
+  - Brain no tiene «modificar»: tras el «sí» se comprueba que el viejo sigue pendiente, se
+    **crea el nuevo** y **solo si se ha creado** se cancela el viejo. Si falla la creación no
+    se cancela nada (un «sí» lo reintenta); si falla la cancelación se avisa con los dos
+    números y no se reintenta (crearía un tercero).
+  - Clave nueva `PendienteMover` en `ModelParms`: id, texto, `scheduled_at` y tono del viejo,
+    y `Fecha` / `Hora` nuevas cuando ya se ha preguntado («¿Muevo…?», estado `REM_CONFIRM`,
+    `Validado` "Si"). Para elegir entre varios: `{"elegir": [ids], "frase"}`. `Reminder` se
+    queda vacío mientras se mueve. Sin estados nuevos.
+  - «A las 10» sin mañana/tarde: la más cercana a la hora que tenía (la pregunta enseña la
+    hora en 24 h). Lo que no se dice se queda: «al lunes» mantiene la hora; «a las 10», el día.
+  - «Cambia el de las 9 a las 10» con un recordatorio a medias es corregir ese, no mover otro
+    (y con verbo de cambio, «de las X a las Y» vale la Y).
+- Por qué: funcionalidad 3 de las ideas de mejora. Tests sin red en
+  `tests/test_recordatorios.py` (`TestMover`, con un Brain falso que apunta el orden).
+
 ## 2026-11-28: Cambiar de agente desde Recordatorios, y el resumen solo cambia si se dice
 - Quién: epl1185 (Eric, vía Claude)
 - Decisión (R1 de `tools/escenarios.py`):

@@ -22,6 +22,18 @@ _VACIAS = {
     "favor", "recordatorio", "recordatorios", "aviso", "quiero", "puedes", "me", "para",
     "con", "y", "a", "al", "en", "ese", "esa", "este", "esta",
 }
+# Al mover, tampoco sirven los verbos de mover ni las palabras de cuándo («pasa el de regar a
+# mañana» busca «regar», no «pasa» ni «mañana»).
+VACIAS_MOVER = {
+    "pasa", "pasalo", "pasala", "mueve", "muevelo", "muevela", "cambia", "cambialo", "cambiala",
+    "retrasa", "retrasalo", "retrasala", "atrasa", "atrasalo", "atrasala", "pospon", "posponlo",
+    "posponla", "aplaza", "aplazalo", "aplazala", "adelanta", "adelantalo", "adelantala",
+    "hora", "horas", "minuto", "minutos", "media", "cuarto", "cuartos", "mas", "tarde", "antes",
+    "despues", "dentro", "hoy", "manana", "pasado", "noche", "mediodia", "madrugada", "dia",
+    "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "semana",
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+    "octubre", "noviembre", "diciembre", "del", "las",
+}
 # «cancela el recordatorio 12», «el número 12», «#12», «id 12».
 RE_ID = re.compile(r"(?:recordatorio|numero|num|id|#)\s*(\d+)\b")
 
@@ -122,6 +134,23 @@ def texto_dia(reminders, dia, hoy):
     return pantalla, voz
 
 
+def describir_movimiento(texto, antes, despues, hoy):
+    """(pantalla, voz) de la pregunta para mover uno: '¿Muevo "regar" de las 09:00 a las
+    10:00?' (mismo día) o '¿Muevo "regar" del 29/11 09:00 al 30/11 10:00?'."""
+    pantalla_que = f'"{texto}"' if texto else "la alarma"
+    voz_que = texto or "la alarma"
+    if antes.date() == despues.date():
+        pantalla = (f"¿Muevo {pantalla_que} de las {antes:%H:%M} a las {despues:%H:%M}?\n"
+                    f"{despues:%d/%m/%Y}")
+        voz = f"¿Muevo {voz_que} de las {hora_corta(antes)} a las {hora_corta(despues)}?"
+    else:
+        pantalla = f"¿Muevo {pantalla_que} del {antes:%d/%m %H:%M} al {despues:%d/%m %H:%M}?"
+        hablado = cuando_hablado(despues, hoy)
+        hablado = "al " + hablado[3:] if hablado.startswith("el ") else "a " + hablado
+        voz = f"¿Muevo {voz_que} {hablado}?"
+    return pantalla, voz
+
+
 def _texto_comparable(texto):
     """'Regar!' y 'regar' son el mismo recordatorio; '' es una alarma sin texto."""
     return " ".join(re.findall(r"[a-zñ0-9]+", fechas.quitar_acentos(texto or "")))
@@ -154,16 +183,17 @@ def id_en_texto(texto_normalizado):
     return m.group(1) if m else None
 
 
-def palabras_clave(texto_normalizado):
+def palabras_clave(texto_normalizado, vacias_extra=()):
     """Palabras con las que buscar el recordatorio («cancela el de regar» -> {'regar'})."""
     texto = fechas.quitar_horas(texto_normalizado)
-    return {p for p in re.findall(r"[a-zñ]+", texto) if p not in _VACIAS and len(p) >= 3}
+    return {p for p in re.findall(r"[a-zñ]+", texto)
+            if p not in _VACIAS and p not in vacias_extra and len(p) >= 3}
 
 
-def buscar_por_texto(reminders, texto_normalizado):
+def buscar_por_texto(reminders, texto_normalizado, vacias_extra=()):
     """Recordatorios cuyo texto contiene alguna palabra clave del mensaje.
     «la alarma» encaja con los recordatorios sin texto."""
-    claves = palabras_clave(texto_normalizado)
+    claves = palabras_clave(texto_normalizado, vacias_extra)
     if not claves:
         return []
     encontrados = []

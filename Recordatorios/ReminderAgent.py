@@ -81,6 +81,26 @@ RE_CAMBIO_TEXTO = re.compile(
     r"sustituye\w*|reemplaza\w*)\b"
 )
 
+# Funcionalidad 3: mover o posponer uno que ya existe («pasa el de regar a las 10», «retrasa
+# el de vacunar media hora»). Hace falta un verbo de mover y decir cuál.
+_VERBOS_MOVER = (
+    r"pasa|pasalo|pasala|mueve|muevelo|muevela|cambia|cambialo|cambiala|"
+    r"retrasa|retrasalo|retrasala|atrasa|atrasalo|atrasala|pospon|posponlo|posponla|"
+    r"aplaza|aplazalo|aplazala|adelanta|adelantalo|adelantala"
+)
+RE_MOVER = re.compile(r"\b(?:" + _VERBOS_MOVER + r")\b")
+# Cuál: «el de regar», «la de las 9», «el 14», «el recordatorio 14», «#14».
+RE_REF_CONCRETA = re.compile(
+    r"\b(?:el|la|lo) del?\b"
+    r"|\b(?:el|la) (?:numero |recordatorio )?#?(?:\d{1,4}|" + "|".join(fechas.NUMEROS) + r")\b"
+    r"|\brecordatorio \d+|#\d+"
+)
+RE_REF_DE = re.compile(r"\b(?:el|la|lo) del?\b")
+RE_REF_GENERICA = re.compile(r"\b(?:el recordatorio|la alarma|el aviso)\b")
+RE_MOVER_ID = re.compile(
+    r"\b(?:" + _VERBOS_MOVER + r")\s+(?:el|la)\s+(?:numero\s+|recordatorio\s+)?#?(\d{1,4})\b"
+)
+
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
@@ -128,6 +148,7 @@ class ReminderAgent:
         self.cancelar_confirmado = False  # True solo tras «sí» a «¿Cancelo el #N?»
         self.prefijo = ""                 # «No te he entendido.» delante del resumen (R6)
         self.repetir_tal_cual = False     # resumen restaurado: no se vuelve a avisar de duplicados
+        self.mover = None                 # qué hacer en processResponse para mover uno (funcionalidad 3)
 
     def end_conversation(self):
         """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
@@ -229,6 +250,8 @@ class ReminderAgent:
             and not RE_ES_RECORDATORIO.search(texto)
             and not RE_HABLA_DEL_TEXTO.search(texto)
             and not RE_CANCELAR_UNO.search(texto)     # «cancela el de pedir pienso»
+            and not (RE_MOVER.search(texto)           # «pasa el de pedir pienso a las 10»
+                     and (RE_REF_CONCRETA.search(texto) or RE_REF_GENERICA.search(texto)))
         )
 
     def hay_recordatorio_a_medias(self):
@@ -260,7 +283,8 @@ class ReminderAgent:
             self.prevState["Message_voice"] = str(cambio.get("voz") or "")
             return None
         parms = self.prev_parms()
-        if parms.get("PendienteCancelar") or str(parms.get("Estado") or "") == "REM_CANCEL":
+        if (parms.get("PendienteCancelar") or parms.get("PendienteMover")
+                or str(parms.get("Estado") or "") == "REM_CANCEL"):
             return None  # habla de los ya creados («el de pedir pienso»)
         if not self.pide_otro_agente(texto):
             return None
@@ -380,6 +404,9 @@ class ReminderAgent:
             if isinstance(llm_parms.get("Reminder"), dict) else ""
         self.cancelar_id = llm_id if llm_id.isdigit() else ""
         self.cancelar_confirmado = False
+        # Funcionalidad 3: mover uno que ya existe. Lo reconoce el código, no el LLM.
+        if self.gestionar_mover(texto, self.cancelar_id):
+            return
         if self.gestionar_cancelacion(prev_estado, llm_estado, texto):
             return
         previo = self.prev_reminder()
@@ -552,6 +579,100 @@ class ReminderAgent:
         if not aviso or aviso not in texto:
             return texto
         return re.sub(r"\s+", " ", texto.replace(aviso, " ")).strip()
+
+    # ------------------------------------------------------------------
+    # Funcionalidad 3: mover o posponer uno que ya existe
+    # ------------------------------------------------------------------
+    # Brain no tiene «modificar»: mover es CREAR el nuevo y, solo si eso sale bien, CANCELAR
+    # el viejo. Si se cancelara primero y fallara la creación, se perdería el recordatorio.
+    # Mientras se pregunta, todo va en `PendienteMover` (Reminder se queda vacío, para que un
+    # «sí» nunca pueda crear el nuevo sin cancelar el viejo por otro camino).
+
+    def pide_mover(self, texto, llm_id):
+        """«Pasa el de regar a las 10», «retrasa el 14 media hora». Devuelve (es_mover, id):
+        el id solo si se dice el número."""
+        if not RE_MOVER.search(texto) or RE_CANCELAR_UNO.search(texto) or re.search(r"\bque pasa\b", texto):
+            return False, None
+        m = RE_MOVER_ID.search(texto)
+        rid = consultas.id_en_texto(texto) or (m.group(1) if m else None)
+        pendiente_cancelar = self.prev_parms().get("PendienteCancelar")
+        if not rid and isinstance(pendiente_cancelar, dict) and pendiente_cancelar.get("id"):
+            return True, str(pendiente_cancelar["id"])  # «¿Cancelo el #12?» -> «no, pásalo a las 10»
+        concreta = RE_REF_CONCRETA.search(texto)
+        if not (concreta or RE_REF_GENERICA.search(texto)):
+            return False, None
+        if not rid and concreta and not RE_REF_DE.search(texto) and llm_id:
+            rid = llm_id  # «pasa el doce a las diez»: el número en palabras lo da el LLM
+        previo = self.prev_reminder()
+        creando = str(self.prev_parms().get("Estado") or "") in ("REM_CAPTURE", "REM_CONFIRM") and bool(
+            previo["Fecha"] or previo["Hora"] or previo["Texto"])
+        if creando and not rid:
+            # «cambia el de las 9 a las 10» con uno a medias: es corregir ese, no mover otro.
+            claves = consultas.palabras_clave(texto, consultas.VACIAS_MOVER)
+            propias = set(re.findall(r"[a-zñ]+", fechas.quitar_acentos(previo["Texto"])))
+            if not claves or claves <= propias:
+                return False, None
+        return True, rid
+
+    def trae_destino(self, texto):
+        """True si la frase dice adónde moverlo: hora, día, «media hora más tarde»…"""
+        return bool(
+            fechas.minutos_relativos(texto) is not None
+            or fechas.desplazamiento(texto) is not None
+            or fechas.hora_con_minutos(texto)
+            or fechas.dia_consultado(re.sub(r"\bal\b", "el", texto), self.ahora().date())
+        )
+
+    def gestionar_mover(self, texto, llm_id):
+        """Decide el turno si hay que mover uno (lo de Brain se hace en processResponse).
+        Devuelve True si ya está decidido.
+
+        - Pregunta pendiente (`PendienteMover`): otra hora o día -> se recalcula; «sí» -> se
+          mueve; «no» -> no se toca nada; «salir» -> sale; otra cosa -> se repite la pregunta.
+        - «¿Cuál muevo?» y responde un número -> se busca ese.
+        - Petición nueva («pasa el de regar a las 10») -> se busca en processResponse.
+        """
+        parms = self.chatGPTResponse["ModelParms"]
+        pendiente = self.prev_parms().get("PendienteMover")
+        otra_peticion = (RE_CONSULTA.search(texto) or RE_CANCELAR_UNO.search(texto)
+                         or (RE_MOVER.search(texto) and RE_REF_CONCRETA.search(texto)))
+        if isinstance(pendiente, dict) and pendiente.get("id") and not otra_peticion:
+            if self.es_salida() or RE_SALIR_PALABRA.search(texto):
+                return False  # regla 6: salir siempre se puede
+            parms["Reminder"] = self.build_default_reminder()
+            if self.trae_destino(texto):  # también «sí, a las 11»: se pregunta otra vez
+                self.mover = {"accion": "calcular", "datos": pendiente, "texto": texto}
+            elif pendiente.get("Fecha") and self.es_afirmacion() and not self.es_negacion():
+                self.mover = {"accion": "confirmado", "datos": pendiente}
+            elif self.es_negacion():
+                self.set_estado("REM_WAITING_REQUEST")
+                self.set_message("Vale, no lo muevo.")
+                return True
+            else:
+                # Ni sí, ni no, ni otra hora: se repite la pregunta. Nunca se crea ni se cancela.
+                parms["PendienteMover"] = copy.deepcopy(pendiente)
+                self.set_estado(str(self.prev_parms().get("Estado") or "REM_CAPTURE"),
+                                validado=bool(pendiente.get("Fecha")))
+                previo = str(self.prevState.get("Message_text") or "").replace("No te he entendido.\n", "")
+                previo_voz = str(self.prevState.get("Message_voice") or previo).replace("No te he entendido. ", "")
+                self.set_message(f"No te he entendido.\n{previo}", f"No te he entendido. {previo_voz}")
+                return True
+            self.set_estado("REM_CAPTURE")
+            return True
+        if isinstance(pendiente, dict) and pendiente.get("elegir"):
+            m = RE_SOLO_NUMERO.match(texto)
+            if m:
+                parms["Reminder"] = self.build_default_reminder()
+                self.mover = {"accion": "buscar", "texto": str(pendiente.get("frase") or ""), "id": m.group(1)}
+                self.set_estado("REM_CAPTURE")
+                return True
+        es_mover, rid = self.pide_mover(texto, llm_id)
+        if es_mover:
+            parms["Reminder"] = self.build_default_reminder()
+            self.mover = {"accion": "buscar", "texto": texto, "id": rid}
+            self.set_estado("REM_CAPTURE")
+            return True
+        return False
 
     def gestionar_cancelacion(self, prev_estado, llm_estado, texto):
         """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.
@@ -740,6 +861,9 @@ class ReminderAgent:
     def processResponse(self):
         estado = self.chatGPTResponse["ModelParms"]["Estado"]
 
+        if self.mover:
+            self.handle_mover()  # funcionalidad 3: buscar, proponer o mover (crear y cancelar)
+            return
         if estado in self.EXIT_STATES:
             self.end_conversation()
         elif estado == "REM_CREATE":
@@ -979,6 +1103,211 @@ class ReminderAgent:
             + self.aviso_recordatorio_a_medias(),
             "Cancelado.",
         )
+
+    # ------------------------------------------------------------------
+    # Funcionalidad 3: mover (lo que habla con Brain)
+    # ------------------------------------------------------------------
+
+    def handle_mover(self):
+        parms = self.chatGPTResponse["ModelParms"]
+        parms.pop("PendienteMover", None)
+        accion = self.mover["accion"]
+        if accion == "confirmado":
+            self.mover_ahora(parms, self.mover["datos"])
+            return
+        if accion == "calcular":
+            self.proponer_mover(parms, self.mover["datos"], self.mover["texto"])
+            return
+        # accion == "buscar": cuál es. Nunca se elige por el usuario (como al cancelar).
+        try:
+            reminders, _ = self.pendientes(limit=100)
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo listar para mover: %s", error)
+            self.set_estado("REM_WAITING_REQUEST")
+            self.set_message("No puedo consultar los recordatorios ahora.")
+            return
+        if not reminders:
+            self.set_estado("REM_WAITING_REQUEST")
+            self.set_message("No tienes recordatorios pendientes.")
+            return
+        texto, rid = self.mover["texto"], self.mover.get("id")
+        if rid:
+            elegido = next((r for r in reminders if str(r.get("reminder_id")) == str(rid)), None)
+            if not elegido:
+                self.preguntar_cual_mover(parms, reminders, texto, f"No encuentro el recordatorio {rid}.")
+                return
+        else:
+            candidatos = consultas.buscar_por_texto(reminders, texto, consultas.VACIAS_MOVER)
+            if len(candidatos) != 1:
+                inicio = "" if candidatos else "No encuentro ese recordatorio."
+                self.preguntar_cual_mover(parms, candidatos or reminders, texto, inicio)
+                return
+            elegido = candidatos[0]
+        cuando = consultas.instante(elegido)
+        datos = {
+            "id": str(elegido.get("reminder_id")),
+            "texto": str(elegido.get("text") or "").strip(),
+            "scheduled_at": cuando.strftime(fechas.FORMATO_BRAIN) if cuando else "",
+            "tono": fechas.normalizar_tono(elegido.get("tone")),
+        }
+        self.proponer_mover(parms, datos, texto)
+
+    def preguntar_cual_mover(self, parms, opciones, texto, inicio=""):
+        opciones = opciones[:5]
+        parms["PendienteMover"] = {"elegir": [str(r.get("reminder_id")) for r in opciones], "frase": texto}
+        self.set_estado("REM_CAPTURE")
+        lineas = "\n".join(consultas.describir_corto(r) for r in opciones)
+        pregunta = f"{inicio} ¿Cuál muevo? Dime el número.".strip()
+        self.set_message(f"{pregunta}\n{lineas}", pregunta)
+
+    @staticmethod
+    def frase_destino(texto, datos):
+        """La frase sin el texto del recordatorio ni su número, para leer solo adónde va
+        («pasa el 14 a las 6» no es «el día 14»)."""
+        aviso = normalizar_frase(datos.get("texto"))
+        if aviso and aviso in texto:
+            texto = texto.replace(aviso, " ")
+        texto = consultas.RE_ID.sub(" ", texto)
+        texto = re.sub(
+            r"\b((?:" + _VERBOS_MOVER + r")\s+(?:el|la)\s+)(?:numero\s+|recordatorio\s+)?#?"
+            + re.escape(str(datos.get("id") or "")) + r"\b", r"\1", texto)
+        return re.sub(r"\s+", " ", texto).strip()
+
+    def destino_mover(self, antes, frase):
+        """Nuevo datetime del recordatorio que estaba en `antes`, según la frase, o None.
+
+        - «dentro de una hora» -> desde ahora.
+        - «retrasa media hora», «adelanta una hora», «10 minutos más tarde» -> desde `antes`.
+        - «a las 10», «al lunes», «a mañana a las 10 y media» -> lo que no se dice se queda
+          (el día o la hora de antes). «A las 10» sin mañana/tarde: la más cercana a la hora
+          que tenía (la pregunta enseña la hora en 24 h y el usuario confirma).
+        """
+        relativo = fechas.minutos_relativos(frase)
+        if relativo is not None:
+            return fechas.sumar_minutos(self.ahora(), relativo)
+        minutos = fechas.desplazamiento(frase)
+        if minutos is not None:
+            return antes + timedelta(minutes=minutos)
+        dia = fechas.dia_consultado(re.sub(r"\bal\b", "el", frase), self.ahora().date())
+        hora = fechas.hora_con_minutos(frase)
+        if not dia and not hora:
+            return None
+        dia = dia or antes.date()
+        if not hora:
+            return datetime.combine(dia, antes.time())
+        h, m, pos = hora
+        if 1 <= h <= 12:
+            base = datetime.min.replace(hour=h % 12, minute=m).time()
+            franja = fechas.franja_para(base, frase[pos:], estricta=True)
+            if not franja:
+                return datetime.combine(dia, fechas.hora_mas_cercana(h, m, antes.time()))
+            hhmm = fechas.aplicar_franja(base, franja)
+        else:
+            hhmm = f"{h:02d}:{m:02d}"
+        fin_de_dia = fechas.hora_fin_de_dia(hhmm)  # «a las 12 de la noche» = final de ese día
+        if fin_de_dia:
+            return datetime.combine(dia + timedelta(days=1), fechas.parse_hora(fin_de_dia))
+        return datetime.combine(dia, fechas.parse_hora(hhmm))
+
+    def proponer_mover(self, parms, datos, texto):
+        """Calcula adónde va y pregunta «¿Muevo "regar" de las 9 a las 10?». No toca Brain."""
+        datos = {k: datos.get(k, "") for k in ("id", "texto", "scheduled_at", "tono")}
+        parms["PendienteMover"] = dict(datos)
+        etiqueta = f'"{datos["texto"]}"' if datos["texto"] else "la alarma"
+        try:
+            antes = datetime.strptime(datos["scheduled_at"], fechas.FORMATO_BRAIN)
+        except ValueError:
+            parms.pop("PendienteMover", None)
+            self.set_estado("REM_WAITING_REQUEST")
+            self.set_message(f"No sé a qué hora está el #{datos['id']}: no lo puedo mover.")
+            return
+        despues = self.destino_mover(antes, self.frase_destino(texto, datos))
+        self.set_estado("REM_CAPTURE")
+        if despues is None:
+            self.set_message(f"¿A qué día u hora paso {etiqueta}?", f"¿A qué día u hora lo paso?")
+            return
+        if despues <= self.ahora():
+            self.set_message(
+                f"El {fechas.fecha_legible(despues)} a las {fechas.hora_legible(despues)} ya ha "
+                "pasado. Dime otra hora.", "Esa hora ya ha pasado. Dime otra.")
+            return
+        if despues == antes:
+            self.set_message(f"{etiqueta} ya está a esa hora. ¿A qué día u hora lo paso?",
+                             "Ya está a esa hora. ¿Adónde lo paso?")
+            return
+        parms["PendienteMover"].update({
+            "Fecha": despues.strftime(fechas.FORMATO_FECHA),
+            "Hora": despues.strftime(fechas.FORMATO_HORA),
+        })
+        self.set_estado("REM_CONFIRM", validado=True)  # validado por el código; falta el «sí»
+        pantalla, voz = consultas.describir_movimiento(datos["texto"], antes, despues, self.ahora().date())
+        self.set_message(pantalla, voz)
+
+    def mover_ahora(self, parms, datos):
+        """Tras el «sí»: PRIMERO crea el nuevo y SOLO si sale bien cancela el viejo."""
+        self.set_estado("REM_CREATE", validado=True)
+        etiqueta = f'"{datos["texto"]}"' if datos.get("texto") else "la alarma"
+        antes = datetime.strptime(datos["scheduled_at"], fechas.FORMATO_BRAIN)
+        nuevo = datetime.strptime(f'{datos["Fecha"]} {datos["Hora"]}',
+                                  f"{fechas.FORMATO_FECHA} {fechas.FORMATO_HORA}")
+
+        def otra_vez(pantalla, voz):
+            # El viejo sigue intacto: un «sí» lo vuelve a intentar.
+            parms["PendienteMover"] = copy.deepcopy(datos)
+            self.set_estado("REM_CONFIRM", validado=True)
+            self.set_message(pantalla, voz)
+
+        if nuevo <= self.ahora():  # ha pasado la hora mientras confirmaba
+            parms["PendienteMover"] = {k: datos[k] for k in ("id", "texto", "scheduled_at", "tono")}
+            self.set_estado("REM_CAPTURE")
+            self.set_message(f"El {fechas.fecha_legible(nuevo)} a las {fechas.hora_legible(nuevo)} "
+                             "ya ha pasado. Dime otra hora.", "Esa hora ya ha pasado. Dime otra.")
+            return
+        # 0. El viejo tiene que seguir pendiente (si ya ha sonado o se ha cancelado, no se mueve).
+        try:
+            reminders, _ = self.pendientes(limit=100)
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo listar para mover: %s", error)
+            otra_vez("No puedo consultar los recordatorios ahora. ¿Lo intento otra vez?",
+                     "No puedo consultar ahora. ¿Lo intento otra vez?")
+            return
+        if not any(str(r.get("reminder_id")) == str(datos["id"]) for r in reminders):
+            self.set_estado("REM_WAITING_REQUEST")
+            self.set_message(f"El #{datos['id']} ya no está pendiente: no muevo nada.")
+            return
+        # 1. PRIMERO se crea el nuevo. Si falla, no se cancela nada: el viejo sigue tal cual.
+        try:
+            creado = self.createReminder({"Texto": datos["texto"], "Tono": datos["tono"]}, nuevo)
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo crear el nuevo al mover: %s", error)
+            otra_vez(f"No he podido moverlo: {etiqueta} sigue el {antes:%d/%m} a las {antes:%H:%M}. "
+                     "¿Lo intento otra vez?", "No he podido moverlo. ¿Lo intento otra vez?")
+            return
+        nuevo_id = str(creado.get("reminder_id"))
+        # 2. SOLO si se ha creado el nuevo, se cancela el viejo.
+        try:
+            resultado = self.brain_api["cancel_reminder"](datos["id"])
+            ok = isinstance(resultado, dict) and resultado.get("updated") is True
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo cancelar el viejo al mover: %s", error)
+            ok = False
+        if not ok:
+            # No se pierde nada: hay dos. Se avisa para que cancele el viejo (no se reintenta
+            # el movimiento entero, que crearía un tercero).
+            self.set_estado("REM_WAITING_REQUEST")
+            self.set_message(
+                f"He creado el nuevo (#{nuevo_id}), pero no he podido cancelar el de antes "
+                f"(#{datos['id']}). Dime: cancela el recordatorio {datos['id']}.",
+                "He creado el nuevo, pero no he podido cancelar el de antes.")
+            return
+        self.set_message(
+            f"Movido: {etiqueta}\n{fechas.fecha_legible(nuevo)} a las {fechas.hora_legible(nuevo)} (#{nuevo_id}).",
+            "Movido.")
+        self.end_conversation()
 
     def should_end_conversation_after_create(self, created_result):
         return True

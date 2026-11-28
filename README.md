@@ -88,6 +88,11 @@ Además lista los recordatorios pendientes («¿qué recordatorios tengo?»), o 
 por número o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
 encajan, pregunta cuál.
 
+También mueve uno que ya existe: «pasa el de regar a las 10», «retrasa el de vacunar media
+hora», «adelántalo una hora», «mueve el 14 al viernes». Pregunta antes («¿Muevo "regar" de las
+09:00 a las 10:00?»). Brain no tiene «modificar», así que tras el sí **crea el nuevo y, solo si
+eso sale bien, cancela el viejo**: si fallara la creación, el viejo sigue como estaba.
+
 En los dos agentes, «salir», «cancelar» o «terminar» cierran la conversación en cualquier
 momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que cambiar.
 

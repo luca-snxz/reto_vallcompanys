@@ -63,6 +63,9 @@ Como elegir Estado (es solo una propuesta):
   ("doce" -> "12"), o vacio si no dice numero. No cambies Texto, Fecha ni Hora.
 - El estado previo es "REM_CANCEL" y responde un numero ("el 12") -> "REM_CANCEL" con ese
   ReminderId. Si responde que si o que no, deja que el servidor decida (copia el estado).
+- Quiere cambiar la hora o el dia de uno YA creado ("pasa el de regar a las 10", "retrasa el
+  de vacunar media hora", "mueve el 12 al viernes") -> copia el Estado previo, con ReminderId
+  = el numero si lo dice, y NO cambies Texto, Fecha ni Hora: lo resuelve el servidor.
 - Quiere salir, terminar, "cancelar" a secas, "nada", "adios" -> "REM_EXIT".
 
 Mensajes:

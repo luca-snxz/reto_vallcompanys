@@ -1242,6 +1242,205 @@ class TestResumenSinCambios(unittest.TestCase):
             self.assertEqual(len(brain.creados), 1, frase)
 
 
+class BrainConOrden(FakeBrain):
+    """FakeBrain que apunta el orden de las escrituras (crear antes que cancelar)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.orden = []
+
+    def create_reminder(self, *args, **kwargs):
+        self.orden.append("crear")
+        return super().create_reminder(*args, **kwargs)
+
+    def cancel_reminder(self, reminder_id):
+        self.orden.append(f"cancelar {reminder_id}")
+        return super().cancel_reminder(reminder_id)
+
+
+class TestMover(unittest.TestCase):
+    """Funcionalidad 3: mover o posponer uno que ya existe. Brain no tiene «modificar»: se crea
+    el nuevo y, solo si sale bien, se cancela el viejo (AHORA = sábado 28/11/2026 12:00)."""
+
+    def pedir(self, frase, pendientes=(REGAR, VACUNAR), brain=None, llm_resp=None):
+        brain = brain or BrainConOrden(pendientes=list(pendientes))
+        r, brain = turno(frase, llm_resp or llm("REM_CAPTURE", "regar", hora="10:00"), None, brain)
+        return r, brain
+
+    def seguir(self, frase, r, brain, llm_resp=None):
+        return turno(frase, llm_resp or llm("REM_CREATE", "regar", "29-11-2026", "10:00"),
+                     r["agent_state"], brain)
+
+    def pendiente_mover(self, r):
+        return r["agent_state"]["ModelParms"].get("PendienteMover")
+
+    def test_pregunta_antes_y_no_toca_nada(self):
+        r, brain = self.pedir("pasa el de regar a las 10")
+        self.assertEqual(r["reply"], '¿Muevo "regar" de las 09:00 a las 10:00?\n29/11/2026')
+        self.assertEqual(r["voice_reply"], "¿Muevo regar de las 9 a las 10?")
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        self.assertEqual(r["agent_state"]["ModelParms"]["Validado"], "Si")
+        self.assertEqual(self.pendiente_mover(r)["id"], "12")
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Texto"], "")  # todo va en PendienteMover
+        self.assertEqual((brain.creados, brain.cancelados), ([], []))
+        self.assertFalse(r["delete_conversation"])
+
+    def test_si_crea_el_nuevo_y_despues_cancela_el_viejo(self):
+        r1, brain = self.pedir("pasa el de regar a las 10")
+        r2, brain = self.seguir("sí", r1, brain)
+        self.assertEqual(brain.orden, ["crear", "cancelar 12"])  # el orden importa
+        self.assertEqual(brain.creados, [{"text": "regar", "scheduled_at": "2026-11-29 10:00", "tone": "tono1"}])
+        self.assertTrue(r2["reply"].startswith('Movido: "regar"'), r2["reply"])
+        self.assertTrue(r2["delete_conversation"])
+
+    def test_si_falla_al_crear_no_cancela_el_viejo(self):
+        brain = BrainConOrden(pendientes=[REGAR], falla=True)
+        r1, brain = self.pedir("pasa el de regar a las 10", brain=brain)
+        r2, brain = self.seguir("sí", r1, brain)
+        self.assertEqual(brain.orden, ["crear"])
+        self.assertEqual(brain.cancelados, [])
+        self.assertIn("sigue el 29/11 a las 09:00", r2["reply"])
+        self.assertNotIn("Movido", r2["reply"])
+        self.assertFalse(r2["delete_conversation"])
+        # Se puede reintentar con otro «sí».
+        self.assertEqual(self.pendiente_mover(r2)["Hora"], "10:00")
+        brain.falla = False
+        r3, brain = self.seguir("sí", r2, brain)
+        self.assertEqual(brain.orden, ["crear", "crear", "cancelar 12"])
+
+    def test_si_falla_al_cancelar_lo_dice(self):
+        brain = BrainConOrden(pendientes=[REGAR], cancel_updated=False)
+        r1, brain = self.pedir("pasa el de regar a las 10", brain=brain)
+        r2, brain = self.seguir("sí", r1, brain)
+        self.assertEqual(len(brain.creados), 1)
+        self.assertIn("no he podido cancelar el de antes (#12)", r2["reply"])
+        self.assertIsNone(self.pendiente_mover(r2))  # no se reintenta: crearía un tercero
+
+    def test_retrasar_y_adelantar(self):
+        casos = (("retrasa el de vacunar media hora", '¿Muevo "vacunar cerdas" de las 17:00 a las 17:30?'),
+                 ("adelanta el de vacunar una hora", '¿Muevo "vacunar cerdas" de las 17:00 a las 16:00?'),
+                 ("pospón el de vacunar 10 minutos", '¿Muevo "vacunar cerdas" de las 17:00 a las 17:10?'),
+                 ("pasa el de vacunar media hora más tarde", '¿Muevo "vacunar cerdas" de las 17:00 a las 17:30?'))
+        for frase, pregunta in casos:
+            r, _ = self.pedir(frase)
+            self.assertTrue(r["reply"].startswith(pregunta), (frase, r["reply"]))
+
+    def test_otro_dia_mantiene_la_hora(self):
+        r, _ = self.pedir("pasa el de vacunar al lunes")
+        self.assertEqual(r["reply"], '¿Muevo "vacunar cerdas" del 05/12 17:00 al 30/11 17:00?')
+        self.assertEqual(r["voice_reply"], "¿Muevo vacunar cerdas al 30 de noviembre a las 17?")
+        r, _ = self.pedir("pasa el de vacunar a mañana")
+        self.assertEqual(r["voice_reply"], "¿Muevo vacunar cerdas a mañana a las 17?")
+
+    def test_hora_sin_franja_la_mas_cercana_y_con_franja_la_dicha(self):
+        casos = (("pasa el de regar a las 10", "10:00"),            # estaba a las 09:00
+                 ("pasa el de vacunar a las 6", "18:00"),           # estaba a las 17:00
+                 ("pasa el de regar a las 10 de la noche", "22:00"),
+                 ("pasa el de vacunar a las 10 y media de la mañana", "10:30"),
+                 ("pasa el de regar a las 12 de la noche", "00:00"))
+        for frase, hora in casos:
+            r, _ = self.pedir(frase)
+            self.assertEqual(self.pendiente_mover(r)["Hora"], hora, (frase, r["reply"]))
+        r, _ = self.pedir("pasa el de regar a las 12 de la noche")
+        self.assertEqual(self.pendiente_mover(r)["Fecha"], "30-11-2026")  # final del día 29
+
+    def test_por_numero(self):
+        r, _ = self.pedir("pasa el 14 a las 6 de la tarde")
+        self.assertEqual((self.pendiente_mover(r)["id"], self.pendiente_mover(r)["Fecha"],
+                          self.pendiente_mover(r)["Hora"]), ("14", "05-12-2026", "18:00"))
+        r, _ = self.pedir("mueve el recordatorio 14 al viernes")
+        self.assertEqual((self.pendiente_mover(r)["Fecha"], self.pendiente_mover(r)["Hora"]),
+                         ("04-12-2026", "17:00"))
+
+    def test_varios_pregunta_cual_y_luego_mueve_ese(self):
+        r1, brain = self.pedir("pasa el de regar a las 10", pendientes=(REGAR, REGAR_HUERTO))
+        self.assertTrue(r1["reply"].startswith("¿Cuál muevo? Dime el número."), r1["reply"])
+        self.assertIn("#12 regar", r1["reply"])
+        self.assertIn("#15 regar huerto", r1["reply"])
+        r2, brain = self.seguir("el 15", r1, brain, llm("REM_CAPTURE"))
+        # El 15 estaba a las 18:00: «a las 10» más cercana -> 22:00.
+        self.assertEqual(r2["reply"], '¿Muevo "regar huerto" de las 18:00 a las 22:00?\n06/12/2026')
+        self.assertEqual(brain.orden, [])
+
+    def test_no_no_mueve_nada(self):
+        r1, brain = self.pedir("pasa el de regar a las 10")
+        r2, brain = self.seguir("no", r1, brain)
+        self.assertEqual(r2["reply"], "Vale, no lo muevo.")
+        self.assertEqual(brain.orden, [])
+        self.assertIsNone(self.pendiente_mover(r2))
+
+    def test_corregir_la_hora_antes_de_confirmar(self):
+        r1, brain = self.pedir("pasa el de regar a las 10")
+        r2, brain = self.seguir("no, a las 11", r1, brain)
+        self.assertTrue(r2["reply"].startswith('¿Muevo "regar" de las 09:00 a las 11:00?'), r2["reply"])
+        self.assertEqual(brain.orden, [])
+        r3, brain = self.seguir("sí", r2, brain)
+        self.assertEqual(brain.creados[0]["scheduled_at"], "2026-11-29 11:00")
+        self.assertEqual(brain.orden, ["crear", "cancelar 12"])
+
+    def test_frase_suelta_repite_la_pregunta_y_no_hace_nada(self):
+        r1, brain = self.pedir("pasa el de regar a las 10")
+        r2, brain = self.seguir("te paso el plomo por whatsapp", r1, brain)
+        self.assertTrue(r2["reply"].startswith("No te he entendido.\n¿Muevo"), r2["reply"])
+        self.assertEqual(brain.orden, [])
+        r3, brain = self.seguir("sí", r2, brain)
+        self.assertEqual(brain.orden, ["crear", "cancelar 12"])
+
+    def test_salir_no_mueve(self):
+        r1, brain = self.pedir("pasa el de regar a las 10")
+        r2, brain = self.seguir("salir", r1, brain, llm("REM_EXIT"))
+        self.assertTrue(r2["delete_conversation"])
+        self.assertEqual(brain.orden, [])
+
+    def test_en_el_pasado_no_deja(self):
+        r, brain = self.pedir("pasa el de regar a hoy a las 8 de la mañana")
+        self.assertIn("ya ha pasado", r["reply"])
+        self.assertEqual(estado(r), "REM_CAPTURE")
+        self.assertNotIn("Fecha", self.pendiente_mover(r))
+
+    def test_sin_destino_pregunta_adonde(self):
+        r1, brain = self.pedir("mueve el de vacunar")
+        self.assertEqual(r1["reply"], '¿A qué día u hora paso "vacunar cerdas"?')
+        r2, brain = self.seguir("a las 6 de la tarde", r1, brain, llm("REM_CAPTURE"))
+        self.assertEqual(self.pendiente_mover(r2)["Hora"], "18:00")
+
+    def test_numero_que_no_existe(self):
+        r, _ = self.pedir("pasa el 99 a las 10")
+        self.assertIn("No encuentro el recordatorio 99", r["reply"])
+
+    def test_el_viejo_ya_no_esta_no_crea(self):
+        r1, brain = self.pedir("pasa el de regar a las 10")
+        brain.pendientes = [VACUNAR]  # ha sonado o lo han cancelado mientras tanto
+        r2, brain = self.seguir("sí", r1, brain)
+        self.assertIn("ya no está pendiente", r2["reply"])
+        self.assertEqual(brain.orden, [])
+
+    def test_corregir_el_que_se_esta_creando_no_es_mover(self):
+        r1, brain = turno("recuérdame regar mañana a las 9 de la mañana",
+                          llm(texto="regar", fecha="29-11-2026", hora="09:00"), None, BrainConOrden(pendientes=[VACUNAR]))
+        r2, brain = turno("cambia el de las 9 a las 10 de la mañana",
+                          llm("REM_CONFIRM", "regar", "29-11-2026", "10:00"), r1["agent_state"], brain)
+        self.assertIsNone(self.pendiente_mover(r2))
+        self.assertEqual(r2["agent_state"]["ModelParms"]["Reminder"]["Hora"], "10:00")
+        # Sin verbo de cambio, «de las 9 a las 10» es un rango: vale la primera.
+        r3, _ = turno("recuérdame la reunión mañana de las 9 a las 10 de la mañana",
+                      llm(texto="la reunión", fecha="29-11-2026", hora="09:00"))
+        self.assertEqual(r3["agent_state"]["ModelParms"]["Reminder"]["Hora"], "09:00")
+
+    def test_desde_cancelar_pasalo(self):
+        r1, brain = turno("cancela el de regar", llm("REM_CANCEL"), None, BrainConOrden(pendientes=[REGAR]))
+        self.assertIn("¿Cancelo el #12", r1["reply"])
+        r2, brain = turno("no, pásalo a las 10", llm("REM_CANCEL"), r1["agent_state"], brain)
+        self.assertTrue(r2["reply"].startswith('¿Muevo "regar" de las 09:00 a las 10:00?'), r2["reply"])
+        self.assertEqual(brain.cancelados, [])
+
+    def test_mover_uno_de_pienso_no_cierra(self):
+        pienso = pendiente(16, "pedir pienso", "2026-12-01T10:00:00")
+        r, _ = self.pedir("pasa el de pedir pienso a las 11", pendientes=(pienso,))
+        self.assertFalse(r["delete_conversation"])
+        self.assertTrue(r["reply"].startswith('¿Muevo "pedir pienso" de las 10:00 a las 11:00?'), r["reply"])
+
+
 class TestConsultarPorDia(unittest.TestCase):
     """Mejora: «¿qué tengo mañana?» lista solo los de ese día (AHORA = sábado 28/11/2026)."""
 

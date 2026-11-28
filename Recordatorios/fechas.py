@@ -178,6 +178,12 @@ RE_HORA_CORREGIDA = re.compile(
 )
 
 
+# «cambia el de las 9 a las 10»: con un verbo de cambio, de las X a las Y vale la Y. Sin verbo,
+# «de las 9 a las 10» es un rango (la reunión) y vale la primera.
+RE_DE_A_LAS = re.compile(r"\bde\s+las?\s+" + _NUM + r"\b.*?\ba\s+las?\s+" + _NUM + r"\b")
+RE_VERBO_CAMBIO = re.compile(r"\b(?:cambia|cambialo|cambiala|pasa|pasalo|pasala|mueve|muevelo|muevela)\b")
+
+
 def hora_que_vale(texto):
     """(hora, desde): la hora que vale del mensaje y desde qué posición buscar su franja.
 
@@ -194,6 +200,11 @@ def hora_que_vale(texto):
         m = corregidas[-1]
         valor = m.group(1)
         return (NUMEROS[valor] if valor in NUMEROS else int(valor)), m.start()
+    if len(horas) >= 2 and RE_VERBO_CAMBIO.search(texto):
+        m = RE_DE_A_LAS.search(texto)
+        if m:
+            valor = m.group(2)
+            return (NUMEROS[valor] if valor in NUMEROS else int(valor)), m.start(2)
     return horas[0], 0
 
 
@@ -414,8 +425,9 @@ _CANTIDADES = {
 }
 _CANT = r"(\d{1,3}|" + "|".join(sorted(_CANTIDADES, key=len, reverse=True)) + r")"
 _INICIO = r"\b(?:en|dentro de)\s+"
-RE_RELATIVO = re.compile(
-    _INICIO + r"(?:"
+# Una duración: «media hora», «un cuarto de hora», «2 horas y media», «10 minutos».
+_DURACION = (
+    r"(?:"
     r"(?P<media_hora>media hora)"
     r"|(?P<cuarto>un cuarto de hora)"
     r"|(?P<tres_cuartos>tres cuartos de hora)"
@@ -425,6 +437,8 @@ RE_RELATIVO = re.compile(
     r"|(?P<minutos>" + _CANT[1:-1] + r")\s+minutos?"
     r")\b"
 )
+RE_RELATIVO = re.compile(_INICIO + _DURACION)        # «en media hora»: desde ahora
+RE_DURACION = re.compile(r"\b" + _DURACION)          # «retrasa media hora»: la duración sola
 # «y media», «y cuarto», «y tres cuartos» detrás de las horas («en una hora y cuarto» = 75;
 # antes daba 60 porque solo se miraba «y media»: auditoría).
 _FRACCIONES = {"media": 30, "cuarto": 15, "tres cuartos": 45}
@@ -447,6 +461,22 @@ def minutos_relativos(texto_normalizado):
         if re.search(_INICIO + r"una\s+hora\b", texto_normalizado):
             return 60
         return None
+    return _minutos_de(m)
+
+
+def duracion(texto_normalizado):
+    """Minutos de una duración dicha en cualquier sitio («media hora», «una hora», «10
+    minutos», «hora y media»), o None. Para «retrasa el de vacunar media hora»."""
+    m = RE_DURACION.search(texto_normalizado)
+    if m:
+        return _minutos_de(m)
+    m = re.search(r"\b(?:una\s+)?hora\s+y\s+(media|cuarto|tres cuartos)\b", texto_normalizado)
+    if m:
+        return 60 + _FRACCIONES[m.group(1)]
+    return None
+
+
+def _minutos_de(m):
     if m.group("media_hora"):
         return 30
     if m.group("cuarto"):
@@ -461,6 +491,68 @@ def minutos_relativos(texto_normalizado):
             total += _cantidad(m.group("min_extra"))
         return total
     return _cantidad(m.group("minutos"))
+
+
+# ----------------------------------------------------------------------
+# Mover uno que ya existe («retrasa media hora», «pásalo a las 10 y media»)
+# ----------------------------------------------------------------------
+
+RE_RETRASAR = re.compile(r"\b(?:retrasa\w*|atrasa\w*|pospon\w*|aplaza\w*|demora\w*|mas tarde|despues)\b")
+RE_ADELANTAR = re.compile(r"\b(?:adelanta\w*|antes)\b")
+# «a las 10», «a las 10:30», «a las 10 y media», «a las 9 menos cuarto», «de las 9».
+RE_HORA_MIN = re.compile(
+    r"\b(?:a|para|sobre|hacia|de)\s+las?\s+" + _NUM
+    + r"(?:\s*[:h]\s*(\d{2})|\s+y\s+(media|cuarto|\d{1,2})(?:\s+minutos?)?|\s+menos\s+(cuarto|\d{1,2}))?\b"
+)
+RE_HORA_DIGITOS = re.compile(r"\b(\d{1,2})[:h](\d{2})\b")
+
+
+def desplazamiento(texto_normalizado):
+    """Minutos que se mueve uno que ya existe: + al retrasar («retrasa media hora», «una hora
+    más tarde»), - al adelantar («adelántalo 10 minutos», «media hora antes»). None si no hay."""
+    minutos = duracion(texto_normalizado)
+    if minutos is None:
+        return None
+    if RE_ADELANTAR.search(texto_normalizado):
+        return -minutos
+    if RE_RETRASAR.search(texto_normalizado):
+        return minutos
+    return None
+
+
+def hora_con_minutos(texto_normalizado):
+    """(hora, minuto, posición) de la ÚLTIMA hora dicha («pasa el de las 9 a las 10 y media»
+    -> (10, 30, …)), o None. La posición sirve para buscar su franja detrás."""
+    encontradas = []
+    for m in RE_HORA_MIN.finditer(texto_normalizado):
+        valor = m.group(1)
+        hora = NUMEROS[valor] if valor in NUMEROS else int(valor)
+        minuto = 0
+        if m.group(2):
+            minuto = int(m.group(2))
+        elif m.group(3):
+            minuto = {"media": 30, "cuarto": 15}.get(m.group(3)) or int(m.group(3))
+        elif m.group(4):
+            hora -= 1
+            minuto = 60 - ({"cuarto": 15}.get(m.group(4)) or int(m.group(4)))
+        encontradas.append((m.start(), hora % 24 if hora != 24 else 24, minuto))
+    for m in RE_HORA_DIGITOS.finditer(texto_normalizado):
+        encontradas.append((m.start(), int(m.group(1)), int(m.group(2))))
+    validas = [(pos, h, mi) for pos, h, mi in encontradas if 0 <= h <= 24 and 0 <= mi <= 59]
+    if not validas:
+        return None
+    pos, hora, minuto = max(validas)
+    return hora, minuto, pos
+
+
+def hora_mas_cercana(hora, minuto, referencia):
+    """«a las 10» sin mañana/tarde al mover uno que estaba a `referencia` (time): de las dos
+    (10:00 y 22:00), la más cercana. Si están igual de cerca, la de la misma mitad del día."""
+    ref = referencia.hour * 60 + referencia.minute
+    candidatos = [time(hora % 12, minuto), time(hora % 12 + 12, minuto)]
+    candidatos.sort(key=lambda t: (abs(t.hour * 60 + t.minute - ref),
+                                   (t.hour >= 12) != (referencia.hour >= 12)))
+    return candidatos[0]
 
 
 RE_DIA_EXPLICITO = re.compile(
