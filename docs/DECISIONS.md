@@ -10,6 +10,62 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28 — Entrega: fork de la plantilla al final ⚠️ ACORDARSE AL ENTREGAR
+- Quién: equipo (anotado por luca-snxz vía Claude)
+- Decisión: seguimos trabajando en este repo privado. **Al final** se crea un fork público de
+  https://github.com/Vallcompanys-IA/reto_vallcompanys, se sube allí todo nuestro trabajo
+  (el contenido de `main`) y se entrega la URL de ese fork.
+- Por qué: las bases piden un fork público y este repo no lo es. Resuelve el «Pendiente»
+  de la entrada «Plantilla del reto importada como base».
+- Antes de subir al fork: comprobar que `config.py` no lleva URL ni token de ngrok.
+
+## 2026-11-28 — Reparto por agentes (Opción A de PLAN.md)
+- Quién: equipo (anotado por luca-snxz vía Claude)
+- Decisión:
+  | Persona | Rama | Bloques | Archivos que son suyos |
+  |---|---|---|---|
+  | Luca | `luca` | P1 + P5: prompt, máquina de estados, crear pedido, integración y pruebas con el reloj | `PedidoPienso/PedidoPiensoAgent.py`, `PedidoPienso/PedidoPiensoPrompt.py` |
+  | Eric | `eric` | R1 → R2: agente Recordatorios completo; después T3 (tests de checklist) | `Recordatorios/*` |
+  | Héctor | `hector` | T2 + P2: datos reales de Brain y matching voz → código; después P6 (opcionales de pienso) | `tools/datos.py`, `docs/datos/`, `PedidoPienso/matching.py`, `tests/test_matching.py` |
+  | Samuel | `samuel` | P3 + P4: reglas de negocio (granja, lote, silos, kilos, programa MADRES/ENGORDE) con tests | `PedidoPienso/validaciones.py`, `tests/test_validaciones.py` |
+- Detalle de cada tarea: `docs/tareas/<usuario-github>.md`.
+- Por qué: los 4 estamos en la misma mesa; cada uno tiene archivos propios y no se pisan.
+
+## 2026-11-28 — Servidor del reloj y pruebas sin reloj
+- Quién: equipo (anotado por luca-snxz vía Claude)
+- Decisión: **solo Luca** ejecuta `python app.py` con ngrok (es quien tiene el reloj `raton8`).
+  Los demás **nunca** ejecutan `python app.py`: al arrancar registra su URL en Brain y le roba
+  el reloj a Luca. Para probar se usa `python tools/chat.py PedidoPienso` (o `Recordatorios`),
+  que llama al mismo `/agent` y al mismo LLM sin registrar nada.
+- `config.py` del repo lleva ya `DEVICE_ID = "raton8"`. `PUBLIC_ENDPOINT_URL` se queda con
+  el valor de plantilla (solo Luca pone su URL, en local, con `git update-index --skip-worktree config.py`).
+
+## 2026-11-28 — Contrato inicial entre bloques de PedidoPienso (ajustable en la mesa)
+- Quién: luca-snxz vía Claude (propuesta para arrancar; si se cambia, se anota aquí)
+- Matching (Héctor, `PedidoPienso/matching.py`): funciones puras, sin llamar a Brain; el
+  agente les pasa las listas ya descargadas. El LLM solo extrae el texto tal cual lo dice
+  el usuario; el código busca el valor oficial.
+  ```python
+  resolver_granja(texto, farms)   # farms = get_farms()["farms"]
+  resolver_pienso(texto, piensos) # piensos = get_piensos()["piensos"]
+  resolver_silo(texto, silos)     # silos = get_farm_silos(granja)["silos"]
+  # todas devuelven:
+  {"estado": "ok" | "varios" | "ninguno", "valor": "0009" | None, "candidatos": [{"valor": "0009", "texto": "0009 - Los Olivos"}]}
+  ```
+- Validación (Samuel, `PedidoPienso/validaciones.py`): recibe un pedido con códigos ya oficiales.
+  ```python
+  validar_pedido(pedido, brain_api) -> {
+      "ok": bool,
+      "errores": [str],          # frases cortas para el reloj; vacío si ok
+      "pregunta": str | None,    # si hay que elegir algo (p. ej. varios lotes activos)
+      "lotes_candidatos": [str], # códigos de lote si hay que elegir
+      "pedido_normalizado": dict # mismo formato, Kilos como int, LoteGranja rellenado si había uno solo
+  }
+  ```
+  `PedidoPiensoAgent.validatePedido()` (Luca) solo llama a `validar_pedido`.
+- Datos extra entre mensajes (candidatos pendientes, lote elegido…): en claves nuevas dentro
+  de `ModelParms` (p. ej. `ModelParms["Pendiente"]`), nunca dentro de `Pedido`.
+
 ## 2026-11-28 — Plantilla del reto importada como base
 - Quién: luca-snxz (vía Claude)
 - Decisión: se copió el contenido de https://github.com/Vallcompanys-IA/reto_vallcompanys
