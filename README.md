@@ -116,15 +116,21 @@ ha entendido y repite el resumen.
 | `PedidoPienso/validaciones.py` | Reglas de negocio: granja, lote, silos, programa y kilos |
 | `PedidoPienso/matching.py` | De lo que se dice a voz a los códigos oficiales |
 | `PedidoPienso/opcionales.py` | Fecha de entrega, dividir pedidos, secundarios y consultas |
+| `PedidoPienso/tarjetas.py` | Etiquetas `[INFO]`, `[ELIGE]`, `[CONFIRMA]`, `[OK]`, `[ERROR]` que el reloj pinta como tarjetas (las usan los dos agentes) |
+| `PedidoPienso/historial.py` | Guarda cada mensaje del reloj en `registros/` (fuera de git) para revisar qué pasó |
+| `PedidoPienso/historial_telegram.py` | Copia opcional de cada conversación en un chat de Telegram |
 | `Recordatorios/ReminderAgent.py` | Estados del agente de recordatorios |
 | `Recordatorios/ReminderPrompt.py` | Prompt del LLM para recordatorios |
 | `Recordatorios/fechas.py` | Fechas, horas y tonos |
-| `Recordatorios/consultas.py` | Listar y cancelar |
+| `Recordatorios/consultas.py` | Listar, cancelar, mover y cambiar uno ya creado |
 | `tools/chat.py` | Hablar con un agente desde la terminal, sin reloj |
 | `tools/escenarios.py` | Pasa de golpe las frases que el reloj entendía mal, con el LLM real y sin crear nada |
 | `tools/datos.py` | Descarga los datos reales de Brain a `docs/datos/` |
+| `tools/conversaciones.py` | Lee el registro del reloj: qué se oyó, qué propuso el LLM y qué decidió el código |
+| `tools/telegram_setup.py` | Configura la copia en Telegram (una vez por PC) |
+| `watch_chatbot/watch_ui.cpp` | Pantalla del reloj: colores por estado, tarjetas, scroll que sigue al dedo (solo lo que permite la organización) |
 | `tests/` | Tests unitarios |
-| `docs/` | Decisiones, plan, guion de la demo y el diario de cada uno |
+| `docs/` | Decisiones, plan, guion de la demo, pruebas de voz y el diario de cada uno |
 
 `app.py`, `call_LLM.py` y las guías (`GUIA_*.md`, `*/REGLAS_*.md`) son de la organización y no
 los hemos tocado.
@@ -161,5 +167,6 @@ python -m unittest discover tests
   opcionales de pienso.
 - Samuel ([Samuraky](https://github.com/Samuraky)): reglas de negocio de PedidoPienso.
 
-Cada decisión que tomamos está apuntada, con su porqué, en `docs/DECISIONS.md`. Lo que hizo cada
+Cada decisión que tomamos está apuntada, con su porqué, en `docs/DECISIONS.md` (hasta el
+28/11) y en `docs/decisiones/` (una por archivo, desde entonces). Lo que hizo cada
 uno en cada sesión está en `docs/log/`.
