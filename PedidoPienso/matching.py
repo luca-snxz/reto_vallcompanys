@@ -28,7 +28,7 @@ GAP = 0.1            # candidatos a menos de GAP del mejor se consideran empatad
 TOKEN_RATIO = 0.75   # similitud mínima para dar por buena una palabra («lactancia» ~ «lactacion»)
 
 STOPWORDS = {
-    "granja", "pienso", "silo", "la", "el", "los", "las", "de", "del", "en", "a", "al",
+    "granja", "pienso", "silo", "siglo", "la", "el", "los", "las", "de", "del", "en", "a", "al",
     "numero", "n", "num", "para", "con", "por", "favor", "quiero", "es", "ese", "esa",
     "un", "una", "que", "se", "llama", "codigo", "numerito",
     "kilos", "kilo", "quilos", "kg", "mil", "toneladas", "pedido", "pide", "pon", "echa", "manda",
@@ -58,7 +58,14 @@ ORDINALES_ELECCION = {
     "quinto": 4, "quinta": 4, "ultimo": -1, "ultima": -1,
 }
 # Cómo dice la voz las letras de los códigos (CC-31, CL-02, CM-20).
-LETRAS = {"ce": "c", "ele": "l", "eme": "m"}
+# «ge» y «g»: la voz cambia «CC» por «GC» (registros del reloj); ver _letras_voz.
+LETRAS = {"ce": "c", "ele": "l", "eme": "m", "ge": "g"}
+# Palabras tras un número que lo marcan como cantidad («6000 kilos»), no como código.
+CANTIDAD = {"kilos", "kilo", "quilos", "kg", "kgs", "mil", "toneladas", "tonelada"}
+# La voz transcribe «silo» como «siglo» y entonces escribe el número en romanos («siglo XIII»).
+SILO = {"silo", "silos", "siglo", "siglos"}
+ROMANO = re.compile(r"(x{0,3})(ix|iv|v?i{0,3})")
+ROMANOS = {"i": 1, "v": 5, "x": 10}
 
 
 # --------------------------------------------------------------------------- normalización
@@ -69,8 +76,28 @@ def _sin_tildes(texto):
 
 
 def _tokens(texto):
-    """Minúsculas, sin tildes, letras y cifras separadas ('cc31' -> 'cc', '31')."""
-    return re.findall(r"[a-z]+|\d+", _sin_tildes(texto or "").lower())
+    """Minúsculas, sin tildes, letras y cifras separadas ('cc31' -> 'cc', '31').
+    El punto de los miles se quita: '34.300' es 34300, no 34 y 300."""
+    texto = re.sub(r"(?<=\d)\.(?=\d{3}(?!\d))", "", _sin_tildes(texto or "").lower())
+    return re.findall(r"[a-z]+|\d+", texto)
+
+
+def _romano(tok):
+    """'xiii' -> 13 (de 1 a 39), None si no es un número romano."""
+    if not tok or not ROMANO.fullmatch(tok):
+        return None
+    total = 0
+    for i, letra in enumerate(tok):
+        valor = ROMANOS[letra]
+        siguiente = ROMANOS[tok[i + 1]] if i + 1 < len(tok) else 0
+        total += -valor if valor < siguiente else valor
+    return total
+
+
+def _romanos_tras_silo(tokens):
+    """'siglo xiii' -> 'siglo 13'. Solo justo después de silo/siglo: fuera de ahí 'vi' es texto."""
+    return [str(_romano(t)) if i and tokens[i - 1] in SILO and _romano(t) else t
+            for i, t in enumerate(tokens)]
 
 
 def _numeros_en_letra(tokens):
@@ -110,20 +137,38 @@ def _juntar_letras(tokens):
     salida = []
     for tok in tokens:
         if salida and len(tok) == 1 and tok.isalpha() and len(salida[-1]) <= 3 \
-                and salida[-1].isalpha() and set(salida[-1]) <= set("clm") and tok in "clm":
+                and salida[-1].isalpha() and set(salida[-1]) <= set("clmg") and tok in "clmg":
             salida[-1] += tok
         else:
             salida.append(tok)
     return salida
 
 
+def _tokens_normalizados(texto):
+    tokens = _romanos_tras_silo(_tokens(texto))
+    return _juntar_letras(_numeros_en_letra(tokens))
+
+
 def _analizar(texto):
     """Devuelve (palabras, numeros) del texto del usuario, ya normalizados."""
-    tokens = _numeros_en_letra(_tokens(texto))
-    tokens = _juntar_letras(tokens)
+    tokens = _tokens_normalizados(texto)
     palabras = [t for t in tokens if t.isalpha() and t not in STOPWORDS and t != "y"]
     numeros = [int(t) for t in tokens if t.isdigit()]
     return palabras, numeros
+
+
+def _numeros_sueltos(texto):
+    """Números que no son una cantidad ('6000 kilos', 'seis mil kilos' no cuentan)."""
+    tokens = _tokens_normalizados(texto)
+    return [int(t) for i, t in enumerate(tokens)
+            if t.isdigit() and not (i + 1 < len(tokens) and tokens[i + 1] in CANTIDAD)]
+
+
+def _pedir_confirmacion(resultado):
+    """Un 'ok' que no es seguro pasa a 'varios' con los mismos candidatos: el agente pregunta."""
+    if resultado["estado"] == "ok":
+        return {"estado": "varios", "valor": None, "candidatos": resultado["candidatos"]}
+    return resultado
 
 
 # --------------------------------------------------------------------------- puntuación
@@ -208,7 +253,8 @@ def resolver_granja(texto, farms):
     """'granja 9' / 'la nueve' / 'los olivos' -> '0009'."""
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
-    palabras, numeros = _analizar(texto)
+    palabras, _ = _analizar(texto)
+    numeros = _numeros_sueltos(texto)  # 'seis mil kilos' no es la granja 0006
     vocab = set()
     for farm in farms:
         vocab.update(_tokens(farm.get("Nombre") or ""), _tokens(farm.get("Localidad") or ""))
@@ -245,20 +291,72 @@ def resolver_granja(texto, farms):
         else:
             score = texto_score
         puntuados.append((score, codigo, etiqueta))
-    return _decidir(puntuados)
+    resultado = _decidir(puntuados)
+    if resultado["estado"] == "ok" and numeros and not palabras_utiles:
+        # Solo el número decide. Si la frase trae otro número que no es de ninguna granja
+        # («34.300 germans jakesa ... número 2»), no está claro que el 2 sea la granja.
+        codigos = {int(c) for c, _, _, _ in datos if c.isdigit()}
+        if any(n not in codigos for n in numeros):
+            resultado = _pedir_confirmacion(resultado)
+    return resultado
 
 
 # --------------------------------------------------------------------------- pienso
 
+def _letras_voz(palabras, prefijos):
+    """La voz cambia la «C» por «G» ('gc' -> 'cc', 'gm' -> 'cm'). Devuelve (palabras, si
+    se ha corregido alguna): una corrección no es segura, así que el resultado se pregunta."""
+    salida, corregido = [], False
+    for palabra in palabras:
+        if palabra not in prefijos and "g" in palabra and len(palabra) <= 3:
+            cambiada = palabra.replace("g", "c")
+            if cambiada in prefijos:
+                salida.append(cambiada)
+                corregido = True
+                continue
+        salida.append(palabra)
+    return salida, corregido
+
+
+def _partir_alternativa(texto):
+    """'cc 33, si no, 31' -> ('cc 33', '31'). None si no hay «si no» / «sino»."""
+    tokens = _tokens(texto)
+    for i, tok in enumerate(tokens):
+        if tok == "sino" or (tok == "si" and i + 1 < len(tokens) and tokens[i + 1] == "no"):
+            fin = i + (1 if tok == "sino" else 2)
+            primero = tokens[:i - 1] if i and tokens[i - 1] in ("y", "o") else tokens[:i]
+            return " ".join(primero), " ".join(tokens[fin:])
+    return None
+
+
 def resolver_pienso(texto, piensos):
-    """'crecimiento 31' / 'ce ce treinta y uno' -> 'CC-31'."""
+    """'crecimiento 31' / 'ce ce treinta y uno' -> 'CC-31'.
+
+    «GC 33, si es que hay, si no, 31»: si el primero no existe, se propone la alternativa
+    (como 'varios', para que el usuario la confirme)."""
+    if _vacio(texto):
+        return {"estado": "ninguno", "valor": None, "candidatos": []}
+    partes = _partir_alternativa(texto)
+    if partes and partes[1].strip():
+        primero = _resolver_pienso(partes[0], piensos)
+        if primero["estado"] != "ninguno":
+            return primero
+        return _pedir_confirmacion(_resolver_pienso(partes[1], piensos))
+    return _resolver_pienso(texto, piensos)
+
+
+def _resolver_pienso(texto, piensos):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
     palabras, numeros = _analizar(texto)
     vocab = set()
+    prefijos = set()
     for pienso in piensos:
         vocab.update(_tokens(pienso.get("Descripcion") or ""))
-        vocab.add(re.match(r"([A-Za-z]*)", str(pienso.get("Pienso", ""))).group(1).lower())
+        prefijo = re.match(r"([A-Za-z]*)", str(pienso.get("Pienso", ""))).group(1).lower()
+        vocab.add(prefijo)
+        prefijos.add(prefijo)
+    palabras, corregido = _letras_voz(palabras, prefijos - {""})
     exactas = frozenset(p for p in palabras if p in vocab)
     vistos = set()
     puntuados = []
@@ -286,7 +384,8 @@ def resolver_pienso(texto, piensos):
         else:
             score = 0.0
         puntuados.append((score, codigo, etiqueta))
-    return _decidir(puntuados)
+    resultado = _decidir(puntuados)
+    return _pedir_confirmacion(resultado) if corregido else resultado
 
 
 # --------------------------------------------------------------------------- silo
@@ -296,6 +395,9 @@ def resolver_silo(texto, silos):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
     palabras, numeros = _analizar(texto)
+    if len(palabras) == 1 and _romano(palabras[0]) and not numeros:
+        # El LLM quita el «siglo» y deja solo «II» / «el XIII»: el texto entero es el silo.
+        numeros = [_romano(palabras[0])]
     puntuados = []
     for silo in silos:
         ident = str(silo.get("Silo", "")).strip()

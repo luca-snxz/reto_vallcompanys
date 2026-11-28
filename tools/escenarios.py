@@ -188,6 +188,14 @@ ESCENARIOS = [
     {"id": "A4c", "agente": PP, "turnos": [
         ("Despiértame a las 7", {"cierra": True}),
     ]},
+    {"id": "A4d", "agente": PP, "turnos": [
+        ("Quiero que me recuerdes llamar al veterinario", {"cierra": True}),
+    ]},
+    {"id": "A4e", "agente": PP, "turnos": [
+        (A_MEDIAS, {"cierra": False}),
+        ("Ponme un aviso para dentro de 5 minutos", {"cierra": False, "contiene": ["medias"]}),
+        ("Sí", {"cierra": True, "contiene": ["recordatorio"]}),
+    ]},
     {"id": "A5", "agente": PP, "turnos": [
         ("¿Cómo se insemina una vaca?", {"cierra": False, "contiene": ["pienso"]}),
     ]},

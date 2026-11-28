@@ -36,8 +36,9 @@ Como rellenar Reminder:
   "el viernes a las 12 de la noche" -> Fecha del viernes, Hora "24:00".
   Si el usuario no dice ninguna hora, deja Hora como estaba (vacia si no habia).
 - Si el estado previo trae "PendienteHora", el servidor acaba de preguntar
-  "de la manana o de la tarde". Una respuesta como "de la manana" o "por la tarde"
-  NO es una fecha: no cambies Fecha. El servidor calcula la Hora.
+  "de la manana o de la tarde" (o, para las 12, "del mediodia o de la noche"). Una respuesta
+  como "de la manana", "por la tarde" o "de la noche" NO es una fecha: no cambies Fecha.
+  El servidor calcula la Hora.
 - NUNCA inventes una fecha o una hora que el usuario no haya dicho.
 - Si el usuario da una fecha u hora imposible (31 de febrero, 25:00), copiala tal cual
   ("31-02-2027", "25:00"): el servidor la rechazara y pedira otra.
@@ -62,6 +63,9 @@ Como elegir Estado (es solo una propuesta):
   ("doce" -> "12"), o vacio si no dice numero. No cambies Texto, Fecha ni Hora.
 - El estado previo es "REM_CANCEL" y responde un numero ("el 12") -> "REM_CANCEL" con ese
   ReminderId. Si responde que si o que no, deja que el servidor decida (copia el estado).
+- Quiere cambiar la hora o el dia de uno YA creado ("pasa el de regar a las 10", "retrasa el
+  de vacunar media hora", "mueve el 12 al viernes") -> copia el Estado previo, con ReminderId
+  = el numero si lo dice, y NO cambies Texto, Fecha ni Hora: lo resuelve el servidor.
 - Quiere salir, terminar, "cancelar" a secas, "nada", "adios" -> "REM_EXIT".
 
 Mensajes:

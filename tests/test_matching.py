@@ -14,6 +14,7 @@ DATOS = RAIZ / "docs" / "datos"
 FARMS = json.loads((DATOS / "granjas.json").read_text(encoding="utf-8"))["farms"]
 PIENSOS = json.loads((DATOS / "piensos.json").read_text(encoding="utf-8"))["piensos"]
 SILOS = json.loads((DATOS / "granjas" / "0009.json").read_text(encoding="utf-8"))["silos"]["silos"]
+SILOS_0002 = json.loads((DATOS / "granjas" / "0002.json").read_text(encoding="utf-8"))["silos"]["silos"]
 
 
 class GranjaTest(unittest.TestCase):
@@ -128,6 +129,74 @@ class SiloTest(unittest.TestCase):
         for texto in ["silo 9", "el grande", ""]:
             with self.subTest(texto):
                 self.assertEqual(resolver_silo(texto, SILOS)["estado"], "ninguno")
+
+
+class VozRelojTest(unittest.TestCase):
+    """Fallos vistos en los registros del reloj real (la voz transcribe mal)."""
+
+    def candidatos(self, r):
+        return [c["valor"] for c in r["candidatos"]]
+
+    # C2: un número que no es de ninguna granja (34.300) no deja elegir la granja solo.
+    def test_c2_otro_numero_pregunta(self):
+        r = resolver_granja("34.300 germans jakesa colomé cb número 2", FARMS)
+        self.assertEqual((r["estado"], r["valor"]), ("varios", None), r)
+        self.assertEqual(self.candidatos(r), ["0002"])
+        r = resolver_granja("granja 9 y 2500", FARMS)
+        self.assertEqual((r["estado"], self.candidatos(r)), ("varios", ["0009"]), r)
+
+    def test_c2_sin_otros_numeros_sigue_ok(self):
+        for texto, cod in [("granja 9", "0009"), ("la granja número 2", "0002"), ("la 0002", "0002"),
+                           ("granja 2 con 6.000 kilos", "0002"), ("granja 9 con seis mil kilos", "0009"),
+                           ("granja 9 con 6000 kg", "0009")]:
+            with self.subTest(texto):
+                r = resolver_granja(texto, FARMS)
+                self.assertEqual((r["estado"], r["valor"]), ("ok", cod), r)
+
+    # C4: «siglo» por «silo» y números romanos (solo tras silo/siglo).
+    def test_c4_siglo_y_romanos(self):
+        for texto, silo in [("siglo II", "2"), ("van en el siglo dos", "2"), ("silo I", "1"),
+                            ("siglo uno", "1"), ("II", "2"), ("el II", "2")]:
+            with self.subTest(texto):
+                r = resolver_silo(texto, SILOS_0002)
+                self.assertEqual((r["estado"], r["valor"]), ("ok", silo), r)
+        silos_13 = [{"Silo": "1"}, {"Silo": "3"}, {"Silo": "13"}]
+        for texto in ["van en el siglo XIII", "siglo trece", "silo xiii", "XIII"]:
+            with self.subTest(texto):
+                r = resolver_silo(texto, silos_13)
+                self.assertEqual((r["estado"], r["valor"]), ("ok", "13"), r)
+                # En la 0002 (silos 1 y 2) el 13 no existe: no se confunde con el 1.
+                self.assertEqual(resolver_silo(texto, SILOS_0002)["estado"], "ninguno")
+
+    def test_c4_romanos_solo_tras_silo(self):
+        # Dentro de una frase, «vi» o «mix» son texto, no números.
+        for texto in ["lo que vi", "el mix", "lo vi"]:
+            with self.subTest(texto):
+                self.assertEqual(resolver_silo(texto, SILOS)["estado"], "ninguno")
+
+    # C7: la voz cambia «CC» por «GC»: se propone CC-xx, pero preguntando.
+    def test_c7_gc_por_cc(self):
+        for texto, cod in [("GC 21", "CC-21"), ("GC 31", "CC-31"), ("gc-31", "CC-31"),
+                           ("ge ce veintiuno", "CC-21"), ("ge ce treinta y uno", "CC-31"),
+                           ("GM 30", "CM-30")]:
+            with self.subTest(texto):
+                r = resolver_pienso(texto, PIENSOS)
+                self.assertEqual((r["estado"], r["valor"]), ("varios", None), r)
+                self.assertEqual(self.candidatos(r), [cod])
+        self.assertEqual(resolver_pienso("GC 77", PIENSOS)["estado"], "ninguno")
+
+    # C6: «GC 33, si es que hay, si no, 31»: CC-33 no existe -> se propone la alternativa.
+    def test_c6_alternativa_si_no(self):
+        for texto, cod in [("GC 33, si es que hay, si no, 31", "CC-31"),
+                           ("CC 33 y si no el 31", "CC-31"), ("cc 33 sino cc 41", "CC-41")]:
+            with self.subTest(texto):
+                r = resolver_pienso(texto, PIENSOS)
+                self.assertEqual((r["estado"], r["valor"]), ("varios", None), r)
+                self.assertEqual(self.candidatos(r), [cod])
+        # Si el primero existe, es el que quiere.
+        r = resolver_pienso("CC 31, si no, 32", PIENSOS)
+        self.assertEqual((r["estado"], r["valor"]), ("ok", "CC-31"), r)
+        self.assertEqual(resolver_pienso("CC 33, si no, 77", PIENSOS)["estado"], "ninguno")
 
 
 if __name__ == "__main__":

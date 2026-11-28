@@ -53,7 +53,9 @@ class OtroAgenteTest(unittest.TestCase):
 
     def test_sin_nada_a_medias_cierra_y_pide_repetir(self):
         for frase in ("Quiero poner un recordatorio", "Avísame mañana a las 7",
-                      "Pon una alarma a las 8", "Despiértame a las 7", "recuérdame regar"):
+                      "Pon una alarma a las 8", "Despiértame a las 7", "recuérdame regar",
+                      "Quiero que me recuerdes llamar al veterinario", "Ponme un aviso a las 5",
+                      "Pon una alerta para mañana", "Recordatorio.", "Quiero crear un recordatorio"):
             with self.subTest(frase=frase):
                 r = self.turno(FakeBrain(granja("0001")), frase, "PP_CAPTURE", None)
                 self.assertTrue(r["delete_conversation"], r["reply"])

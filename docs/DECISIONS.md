@@ -35,6 +35,70 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   pero el tema claro ya está probado en el reloj. Si se quiere cambiar, lo decide Luca.
 - Afecta a: Luca (`PedidoPiensoAgent.py`, prompt, `watch_ui.cpp`), Eric (`ReminderAgent.py`).
 
+## 2026-11-28: Mover o posponer un recordatorio que ya existe (clave `PendienteMover`)
+- Quién: epl1185 (Eric, vía Claude)
+- Decisión:
+  - «Pasa el de regar a las 10», «retrasa el de vacunar media hora», «adelántalo una hora»,
+    «mueve el 14 al viernes». Lo reconoce el código (verbo de mover + cuál), no el LLM. Cuál:
+    por número o por texto; si encajan varios, pregunta «¿Cuál muevo?» (nunca elige él).
+  - Brain no tiene «modificar»: tras el «sí» se comprueba que el viejo sigue pendiente, se
+    **crea el nuevo** y **solo si se ha creado** se cancela el viejo. Si falla la creación no
+    se cancela nada (un «sí» lo reintenta); si falla la cancelación se avisa con los dos
+    números y no se reintenta (crearía un tercero).
+  - Clave nueva `PendienteMover` en `ModelParms`: id, texto, `scheduled_at` y tono del viejo,
+    y `Fecha` / `Hora` nuevas cuando ya se ha preguntado («¿Muevo…?», estado `REM_CONFIRM`,
+    `Validado` "Si"). Para elegir entre varios: `{"elegir": [ids], "frase"}`. `Reminder` se
+    queda vacío mientras se mueve. Sin estados nuevos.
+  - «A las 10» sin mañana/tarde: la más cercana a la hora que tenía (la pregunta enseña la
+    hora en 24 h). Lo que no se dice se queda: «al lunes» mantiene la hora; «a las 10», el día.
+  - «Cambia el de las 9 a las 10» con un recordatorio a medias es corregir ese, no mover otro
+    (y con verbo de cambio, «de las X a las Y» vale la Y).
+- Por qué: funcionalidad 3 de las ideas de mejora. Tests sin red en
+  `tests/test_recordatorios.py` (`TestMover`, con un Brain falso que apunta el orden).
+
+## 2026-11-28: Cambiar de agente desde Recordatorios, y el resumen solo cambia si se dice
+- Quién: epl1185 (Eric, vía Claude)
+- Decisión (R1 de `tools/escenarios.py`):
+  - Si la frase dicha a Recordatorios habla de pienso, piensos, «kilos de», granja o silo, y no
+    lleva recuérdame / avísame / alarma / recordatorio (ni es «cancela el de…» o habla del
+    texto del aviso), el código cierra la conversación y pide repetir la frase para que Brain
+    la dé a PedidoPienso. Lo decide el código, no el LLM.
+  - Con un recordatorio a medias, antes pregunta «¿Lo dejo?». Misma clave que PedidoPienso:
+    `CambioAgente` en `ModelParms` guarda el estado de antes. «Sí» / «déjalo» / «salir» ->
+    cierra sin crear; «no» -> vuelve al estado de antes tal cual (también al resumen, y el
+    «sí» siguiente crea); otra cosa -> sigue el recordatorio con esa frase. Mientras pregunta
+    el estado es `REM_CAPTURE`: un «sí» a «¿Lo dejo?» nunca crea.
+- Decisión (R6): en `REM_CONFIRM`, una frase sin fecha, hora, tono ni cambio de texto claro
+  («que diga…», «cambia el texto…», «mejor…», «recuérdame…») no toca el recordatorio
+  validado, aunque el LLM lo cambie: se repite el resumen con «No te he entendido.». Y solo
+  un «sí» reconocido por el código crea (antes bastaba con que el LLM propusiera
+  `REM_CREATE` si el recordatorio no cambiaba). Se aceptan más formas de decir que sí
+  («ponlo», «genial», «pues sí», «me parece bien»).
+- Por qué: los dos fallaban con el LLM real (`tools/escenarios.py --filtro R`). Cada uno tiene
+  tests sin red que fallan sin el arreglo (`tests/test_recordatorios.py`, `TestOtroAgente` y
+  `TestResumenSinCambios`).
+
+## 2026-11-28: Matching y errores de la voz del reloj real (`matching.py`)
+- Quién: luca-snxz (vía Claude), sobre el módulo de RecklessCat55 (Héctor)
+- Decisión (solo `PedidoPienso/matching.py`, mismo contrato `ok|varios|ninguno`):
+  - **Granja:** si solo decide el número y la frase trae otro número que no es de ninguna
+    granja («34.300 germans jakesa colomé cb número 2»), sale `varios` con la 0002 para que el
+    agente pregunte (regla 7). Los números seguidos de «kilos», «kg», «mil», «toneladas» son
+    cantidades y no cuentan como código («granja 9 con seis mil kilos» ya no ofrece la 0006).
+  - El punto de los miles se quita en todos los resolvers: «34.300» es 34300, no 34 y 300.
+  - **Silo:** «siglo» vale como «silo», y tras silo/siglo se leen números romanos
+    («siglo XIII» = 13, que en la 0002 no existe). Un romano solo («II», «el XIII») también
+    vale, porque el LLM a veces quita el «siglo». Dentro de otra frase no («lo que vi»).
+  - **Pienso:** la voz cambia «CC» por «GC» («GC 31», «ge ce veintiuno»): se corrige a CC-xx
+    (igual GM → CM, GL → CL), pero siempre como `varios` para que el usuario lo confirme.
+  - **Pienso con alternativa:** «GC 33, si es que hay, si no, 31»: si lo primero existe, es
+    ese; si no existe, se propone la alternativa (CC-31) como `varios`, nunca `ok`.
+- Por qué: fallos vistos en los registros del reloj real. Tests en `tests/test_matching.py`
+  (`VozRelojTest`), que fallan con el código anterior.
+- Ojo: con el LLM real (`tools/chat.py`) el campo `Pienso` llega como «GC 33» sin el
+  «si no, 31», y la granja como «germans jakesa colomé» sin el número. El matching ya lo
+  entiende si le llega la frase entera; que llegue depende del prompt o del agente.
+
 ## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
 - Quién: luca-snxz (Luca, vía Claude)
 - Contexto: en el reloj, «quiero poner un recordatorio» dicho a PedidoPienso seguía con el
@@ -58,6 +122,11 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   - Pregunta de otro tema a mitad de pedido («¿cómo se insemina una vaca?»): si no cambia el
     pedido y no tiene números ni palabras de pedido, se avisa y se repite la pregunta.
   - Prompt: un dato suelto («van en el silo 1») se guarda en una línea sin pienso.
+  - Palabras que detectan un recordatorio: recordatorio, recuérdame, que me recuerdes,
+    recordar, alarma, alerta, aviso, avísame, despiértame, temporizador. «Avisa» no, porque
+    «que avise el camionero» es una observación del pedido.
+  - Prompt: granja y pienso se copian enteros, con la alternativa («GC 33, si no, 31») y el
+    número junto al nombre, para que el matching (PR #32) pueda preguntar bien.
 - Por qué: los fallos salen de los registros del reloj del 28/11. Cada uno tiene un test
   que falla sin el arreglo (`tests/test_conversaciones_reloj.py`) y un escenario contra el
   LLM real (`tools/escenarios.py`, nunca escribe en Brain).
