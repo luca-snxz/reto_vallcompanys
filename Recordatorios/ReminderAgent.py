@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timedelta
 
-from Recordatorios import fechas
+from Recordatorios import consultas, fechas
 
 MESES = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -27,6 +27,14 @@ RE_SALIR_PALABRA = re.compile(
     r"cancela|cancelar|cancelalo|cancelala|dejalo|dejala|olvidalo|olvidala|"
     r"no quiero (?:ningun|ninguno|nada)|no hace falta)\b"
 )
+# Cancelar un recordatorio YA creado («cancela el recordatorio 12», «borra la alarma»,
+# «cancela el de regar»). «cancelar» a secas sigue siendo salir (regla 6).
+RE_CANCELAR_UNO = re.compile(
+    r"\b(?:cancela|cancelar|cancelame|anula|anular|borra|borrar|quita|quitar|elimina|eliminar)\w*\b"
+    r".*\b(?:recordatorio|recordatorios|alarma|aviso|numero|el de|la de|lo de)\b"
+)
+# Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
+RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
 RE_DUDA = re.compile(
     r"\b(?:no|espera|esperate|para|un momento|un segundo|todavia|aun no|mejor no|"
@@ -65,6 +73,8 @@ class ReminderAgent:
         self.prevState = self.load_previous_state()
         self.chatGPTResponse = self.prevState
         self.delete_conversation_requested = False
+        self.cancelar_id = ""             # id que se quiere cancelar en este mensaje
+        self.cancelar_confirmado = False  # True solo tras «sí» a «¿Cancelo el #N?»
 
     def end_conversation(self):
         """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
@@ -208,12 +218,24 @@ class ReminderAgent:
         }
         self.log("prev=%s llm=%s reminder=%s", prev_estado, llm_estado, reminder)
 
+        # Listar y cancelar (opcionales): el código reconoce también la petición, para no
+        # depender de que el LLM no la confunda con «salir».
+        texto = normalizar_frase(self.userMessageText)
+        llm_id = str((llm_parms.get("Reminder") or {}).get("ReminderId") or "").strip() \
+            if isinstance(llm_parms.get("Reminder"), dict) else ""
+        self.cancelar_id = llm_id if llm_id.isdigit() else ""
+        self.cancelar_confirmado = False
+        if self.gestionar_cancelacion(prev_estado, llm_estado, texto):
+            return
+        if RE_CANCELAR_UNO.search(texto):
+            llm_estado = "REM_CANCEL"
+
         # Regla 6: salir en cualquier momento.
         # El LLM a veces propone REM_EXIT ante un simple «no» («claro que no», «mejor no»).
         # Un «no» al resumen no es salir: se pregunta qué cambiar. Solo se sale con un «no»
         # si además dice «salir», «terminar», «adiós»…
         llm_quiere_salir = llm_estado == "REM_EXIT" and (
-            not self.es_negacion() or RE_SALIR_PALABRA.search(normalizar_frase(self.userMessageText))
+            not self.es_negacion() or RE_SALIR_PALABRA.search(texto)
         )
         if self.es_salida() or llm_quiere_salir:
             self.set_estado("REM_EXIT")
@@ -226,6 +248,8 @@ class ReminderAgent:
             self.chatGPTResponse["Message_voice"] = ""
 
         if llm_estado in ("REM_INFO_LIST", "REM_CANCEL"):
+            # Consultar o cancelar no toca el recordatorio que se estuviera creando.
+            self.chatGPTResponse["ModelParms"]["Reminder"] = self.prev_reminder()
             self.set_estado(llm_estado)
             return
 
@@ -286,6 +310,41 @@ class ReminderAgent:
             self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
             return
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
+
+    def gestionar_cancelacion(self, prev_estado, llm_estado, texto):
+        """Respuestas a una cancelación en curso. Devuelve True si ya ha decidido el estado.
+
+        - Se había preguntado «¿Cancelo el #12…?» (`PendienteCancelar`):
+          «sí» -> se cancela; «no» -> no se toca nada; otra cosa -> flujo normal.
+        - Se había preguntado «¿Cuál cancelo?» y responde un número -> se busca ese.
+        """
+        pendiente = self.prev_parms().get("PendienteCancelar")
+        parms = self.chatGPTResponse["ModelParms"]
+        if isinstance(pendiente, dict) and pendiente.get("id"):
+            if self.es_negacion() and not RE_SALIR_PALABRA.search(texto):
+                parms["Reminder"] = self.prev_reminder()
+                # No REM_CANCEL: processResponse volvería a buscar qué cancelar.
+                a_medias = self.aviso_recordatorio_a_medias()
+                self.set_estado("REM_CAPTURE" if a_medias else "REM_WAITING_REQUEST")
+                self.set_message("Vale, no cancelo nada." + a_medias)
+                return True
+            if self.es_afirmacion() or (
+                llm_estado == "REM_CANCEL" and self.cancelar_id == str(pendiente["id"])
+                and not RE_CANCELAR_UNO.search(texto)
+            ):
+                parms["Reminder"] = self.prev_reminder()
+                parms["PendienteCancelar"] = pendiente
+                self.set_estado("REM_CANCEL", validado=True)
+                self.cancelar_confirmado = True
+                return True
+            return False
+        m = RE_SOLO_NUMERO.match(texto)
+        if prev_estado == "REM_CANCEL" and m:
+            parms["Reminder"] = self.prev_reminder()
+            self.cancelar_id = m.group(1)
+            self.set_estado("REM_CANCEL")
+            return True
+        return False
 
     def resolver_franja(self, reminder):
         """Corrige `reminder["Hora"]` según mañana/tarde. Devuelve la hora pendiente
@@ -474,24 +533,116 @@ class ReminderAgent:
             raise RuntimeError(f"Respuesta inesperada de Brain: {respuesta!r}")
         return creado
 
-    def handle_info_state(self):
-        model_parms = self.chatGPTResponse["ModelParms"]
-        model_parms["Validado"] = "No"
-        model_parms["Estado"] = "REM_CAPTURE"
+    # ------------------------------------------------------------------
+    # Opcionales: listar y cancelar
+    # ------------------------------------------------------------------
 
-        # TODO (R2): consulta con brain_api["list_reminders"](...).
-        self.set_message(
-            "Consulta de recordatorios no implementada todavia."
-        )
+    def pendientes(self, limit):
+        """Recordatorios pendientes de Brain, ordenados. Lanza excepción si Brain falla."""
+        resultado = self.brain_api["list_reminders"](include_closed=False, limit=limit)
+        reminders = resultado.get("reminders") if isinstance(resultado, dict) else None
+        if not isinstance(reminders, list):
+            raise RuntimeError(f"Respuesta inesperada de Brain: {resultado!r}")
+        return consultas.ordenar([r for r in reminders if isinstance(r, dict)]), resultado
+
+    def aviso_recordatorio_a_medias(self):
+        reminder = self.chatGPTResponse["ModelParms"]["Reminder"]
+        if reminder.get("Fecha") or reminder.get("Hora") or reminder.get("Texto"):
+            return "\nTu recordatorio nuevo sigue a medias."
+        return ""
+
+    def handle_info_state(self):
+        """REM_INFO_LIST: lista los pendientes. No cierra la conversación ni toca el
+        recordatorio que se estuviera creando."""
+        self.set_estado("REM_INFO_LIST")
+        try:
+            reminders, resultado = self.pendientes(limit=5)
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo listar: %s", error)
+            self.set_message("No puedo consultar los recordatorios ahora.")
+            return
+        pantalla, voz = consultas.texto_lista(reminders, self.ahora())
+        try:
+            total = int(resultado.get("count") or 0)
+        except (TypeError, ValueError):
+            total = 0
+        if total > len(reminders):
+            pantalla += f"\n(y {total - len(reminders)} más)"
+        self.set_message(pantalla + self.aviso_recordatorio_a_medias(), voz)
 
     def handle_cancel_state(self):
-        model_parms = self.chatGPTResponse["ModelParms"]
-        model_parms["Validado"] = "No"
-        model_parms["Estado"] = "REM_CAPTURE"
+        """REM_CANCEL: busca el recordatorio, pide confirmación y solo cancela tras un «sí».
 
-        # TODO (R2): cancelación con brain_api["cancel_reminder"](...).
+        Nunca elige por el usuario: con número se comprueba que existe y está pendiente;
+        sin número, solo se propone si un único pendiente encaja con el texto.
+        """
+        parms = self.chatGPTResponse["ModelParms"]
+        if self.cancelar_confirmado:
+            self.cancelar_confirmado_ahora(parms)
+            return
+
+        parms.pop("PendienteCancelar", None)
+        self.set_estado("REM_CANCEL")
+        try:
+            reminders, _ = self.pendientes(limit=50)
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo listar para cancelar: %s", error)
+            self.set_message("No puedo consultar los recordatorios ahora.")
+            return
+        if not reminders:
+            self.set_message("No tienes recordatorios pendientes.")
+            return
+
+        texto = normalizar_frase(self.userMessageText)
+        reminder_id = consultas.id_en_texto(texto) or self.cancelar_id
+        lista = "\n".join(consultas.describir_corto(r) for r in reminders[:5])
+        if reminder_id:
+            elegido = next((r for r in reminders if str(r.get("reminder_id")) == reminder_id), None)
+            if not elegido:
+                self.set_message(
+                    f"No encuentro el recordatorio {reminder_id}. Pendientes:\n{lista}",
+                    f"No encuentro el recordatorio {reminder_id}.",
+                )
+                return
+            self.proponer_cancelar(parms, elegido)
+            return
+
+        candidatos = consultas.buscar_por_texto(reminders, texto)
+        if len(candidatos) == 1:
+            self.proponer_cancelar(parms, candidatos[0])
+            return
+        opciones = candidatos if candidatos else reminders
+        lineas = "\n".join(consultas.describir_corto(r) for r in opciones[:5])
+        self.set_message(f"¿Cuál cancelo? Dime el número.\n{lineas}", "¿Cuál cancelo? Dime el número.")
+
+    def proponer_cancelar(self, parms, reminder):
+        descripcion = consultas.describir_corto(reminder)
+        parms["PendienteCancelar"] = {"id": str(reminder.get("reminder_id")), "desc": descripcion}
+        cuando = consultas.instante(reminder)
+        hablado = consultas.etiqueta(reminder)
+        if cuando:
+            hablado += " " + consultas.cuando_hablado(cuando, self.ahora().date())
+        self.set_message(f"¿Cancelo el {descripcion}?", f"¿Cancelo {hablado}?")
+
+    def cancelar_confirmado_ahora(self, parms):
+        pendiente = parms.pop("PendienteCancelar", None) or {}
+        self.set_estado("REM_CANCEL")
+        try:
+            resultado = self.brain_api["cancel_reminder"](pendiente["id"])
+            ok = isinstance(resultado, dict) and resultado.get("updated") is True
+        except Exception as error:
+            if self.logger:
+                self.logger.exception("No se pudo cancelar: %s", error)
+            ok = False
+        if not ok:
+            self.set_message("No he podido cancelarlo.")
+            return
         self.set_message(
-            "Cancelacion de recordatorios no implementada todavia."
+            f"Cancelado: {pendiente.get('desc', '#' + str(pendiente['id']))}."
+            + self.aviso_recordatorio_a_medias(),
+            "Cancelado.",
         )
 
     def should_end_conversation_after_create(self, created_result):
