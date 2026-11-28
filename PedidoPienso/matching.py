@@ -25,12 +25,13 @@ from difflib import SequenceMatcher
 MIN_SCORE = 0.6      # por debajo, el candidato no cuenta
 OK_SCORE = 0.7       # mínimo para dar un candidato único por bueno
 GAP = 0.1            # candidatos a menos de GAP del mejor se consideran empatados
-TOKEN_RATIO = 0.8    # similitud mínima para dar por buena una palabra
+TOKEN_RATIO = 0.75   # similitud mínima para dar por buena una palabra («lactancia» ~ «lactacion»)
 
 STOPWORDS = {
     "granja", "pienso", "silo", "la", "el", "los", "las", "de", "del", "en", "a", "al",
     "numero", "n", "num", "para", "con", "por", "favor", "quiero", "es", "ese", "esa",
     "un", "una", "que", "se", "llama", "codigo", "numerito",
+    "kilos", "kilo", "quilos", "kg", "mil", "toneladas", "pedido", "pide", "pon", "echa", "manda",
 }
 
 UNIDADES = {
@@ -126,8 +127,10 @@ def _ratio(a, b):
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _cobertura(palabras_usuario, palabras_destino, extra=()):
-    """(parte de las palabras del usuario que casan, parte del destino que queda cubierta)."""
+def _cobertura(palabras_usuario, palabras_destino, extra=(), exactas=frozenset()):
+    """(parte de las palabras del usuario que casan, parte del destino que queda cubierta).
+    `exactas`: palabras que existen tal cual en algún candidato; esas no se aceptan como
+    «parecidas» en otro ('starter' no debe casar con 'prestarter' si existe 'starter')."""
     if not palabras_usuario:
         return 1.0, 1.0
     destino_total = list(palabras_destino) + list(extra)
@@ -137,12 +140,14 @@ def _cobertura(palabras_usuario, palabras_destino, extra=()):
         mejor, mejor_i = 0.0, None
         for i, dest in enumerate(destino_total):
             r = _ratio(palabra, dest)
-            if r < TOKEN_RATIO and len(palabra) >= 1 and dest.startswith(palabra) and i >= len(palabras_destino):
+            if r < 1.0 and palabra in exactas:
+                r = 0.0
+            if r < TOKEN_RATIO and palabra not in exactas and dest.startswith(palabra) and i >= len(palabras_destino):
                 r = 0.85  # letras del código: 'c' es prefijo de 'cc'
             if r > mejor:
                 mejor, mejor_i = r, i
         if mejor >= TOKEN_RATIO:
-            suma_usuario += mejor ** 3  # premia mucho el acierto exacto frente al parecido
+            suma_usuario += mejor
             cubiertas.add(mejor_i)
     cob_usuario = suma_usuario / len(palabras_usuario)
     if palabras_destino:
@@ -152,10 +157,10 @@ def _cobertura(palabras_usuario, palabras_destino, extra=()):
     return cob_usuario, cob_destino
 
 
-def _puntuacion_texto(palabras_usuario, palabras_destino, extra=()):
+def _puntuacion_texto(palabras_usuario, palabras_destino, extra=(), exactas=frozenset()):
     if not palabras_usuario:
         return 1.0
-    cob_usuario, cob_destino = _cobertura(palabras_usuario, palabras_destino, extra)
+    cob_usuario, cob_destino = _cobertura(palabras_usuario, palabras_destino, extra, exactas)
     return 0.6 * cob_usuario + 0.4 * cob_destino
 
 
@@ -183,7 +188,11 @@ def resolver_granja(texto, farms):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
     palabras, numeros = _analizar(texto)
-    puntuados = []
+    vocab = set()
+    for farm in farms:
+        vocab.update(_tokens(farm.get("Nombre") or ""), _tokens(farm.get("Localidad") or ""))
+    exactas = frozenset(p for p in palabras if p in vocab)
+    datos = []
     for farm in farms:
         codigo = str(farm.get("Granja", "")).strip()
         if not codigo:
@@ -193,23 +202,27 @@ def resolver_granja(texto, farms):
         etiqueta = f"{codigo} - {nombre}".rstrip(" -")
         palabras_nombre = [t for t in _numeros_en_letra(_tokens(nombre)) if t.isalpha() and t not in STOPWORDS]
         palabras_loc = [t for t in _tokens(localidad) if t not in STOPWORDS]
-        # La palabra puede casar con el nombre o con la localidad; solo el nombre cuenta como "destino".
-        texto_score = _puntuacion_texto(palabras, palabras_nombre, palabras_loc) if palabras else None
-        codigo_ok = None
-        if numeros:
-            codigo_ok = codigo.isdigit() and int(codigo) in numeros
-        if texto_score is not None and codigo_ok is not None:
-            score = 0.5 * (1.0 if codigo_ok else 0.0) + 0.5 * texto_score
-        elif codigo_ok is not None:
+        texto_score = 0.0
+        if palabras:
+            # La palabra puede casar con el nombre o con la localidad; solo el nombre cuenta como "destino".
+            texto_score = _puntuacion_texto(palabras, palabras_nombre, palabras_loc, exactas)
+            if palabras_loc and _cobertura(palabras, palabras_loc, exactas=exactas)[0] >= 0.9:
+                texto_score = max(texto_score, 0.85)  # solo dice la localidad ('la de Huesca')
+        codigo_ok = bool(numeros) and codigo.isdigit() and int(codigo) in numeros
+        datos.append((codigo, etiqueta, codigo_ok, texto_score))
+
+    # Las palabras solo cuentan si se parecen a alguna granja; si no, son ruido ('con', 'kilos'...).
+    palabras_utiles = any(t >= MIN_SCORE for _, _, _, t in datos)
+    puntuados = []
+    for codigo, etiqueta, codigo_ok, texto_score in datos:
+        if numeros and palabras_utiles:
+            # Número y nombre: si coinciden, seguro; si se contradicen, se pregunta por ambos.
+            score = max(0.5 * codigo_ok + 0.5 * texto_score,
+                        0.65 if codigo_ok or texto_score >= OK_SCORE else 0.0)
+        elif numeros:
             score = 1.0 if codigo_ok else 0.0
-        elif texto_score is not None:
-            score = texto_score
         else:
-            score = 0.0
-        if palabras and not numeros and palabras_loc:  # solo dice la localidad ('la de Huesca')
-            cob_loc, _ = _cobertura(palabras, palabras_loc)
-            if cob_loc >= 0.9:
-                score = max(score, 0.85)
+            score = texto_score
         puntuados.append((score, codigo, etiqueta))
     return _decidir(puntuados)
 
@@ -221,6 +234,11 @@ def resolver_pienso(texto, piensos):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
     palabras, numeros = _analizar(texto)
+    vocab = set()
+    for pienso in piensos:
+        vocab.update(_tokens(pienso.get("Descripcion") or ""))
+        vocab.add(re.match(r"([A-Za-z]*)", str(pienso.get("Pienso", ""))).group(1).lower())
+    exactas = frozenset(p for p in palabras if p in vocab)
     vistos = set()
     puntuados = []
     for pienso in piensos:
@@ -234,7 +252,7 @@ def resolver_pienso(texto, piensos):
         letras, digitos = m.group(1), m.group(2)
         palabras_desc = [t for t in _tokens(descripcion) if t not in STOPWORDS]
         extra = [letras.lower()] if letras else []
-        texto_score = _puntuacion_texto(palabras, palabras_desc, extra) if palabras else None
+        texto_score = _puntuacion_texto(palabras, palabras_desc, extra, exactas) if palabras else None
         num_ok = None
         if numeros:
             num_ok = bool(digitos) and int(digitos) in numeros
@@ -268,8 +286,5 @@ def resolver_silo(texto, silos):
         else:  # identificador no numérico (p. ej. 'A'): se compara por texto
             coincide = _sin_tildes(ident).lower() in palabras
         puntuados.append((1.0 if coincide else 0.0, ident, etiqueta))
-    # Varios números distintos a la vez ("silo 2 y 3") no se resuelve solo: se pregunta.
-    resultado = _decidir(puntuados)
-    if resultado["estado"] == "ok" and len(set(numeros)) > 1:
-        resultado = {"estado": "varios", "valor": None, "candidatos": resultado["candidatos"]}
-    return resultado
+    # "silo 2 y 3" -> dos silos con 1.0 -> "varios". Otros números ('6000 kilos') no molestan.
+    return _decidir(puntuados)
