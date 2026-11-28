@@ -128,11 +128,11 @@ python -m pip install -r requirements.txt
 python app.py                               # terminal 2 (se registra solo en Brain)
 ```
 
-**Ojo con el trabajo en equipo:** hay **un solo reloj**, con un solo `DEVICE_ID`, y Brain
-envía sus mensajes a la **última** URL registrada. Si dos personas arrancan `app.py` con el
-mismo `DEVICE_ID`, se roban el reloj. Acordad quién tiene el «servidor del reloj» en cada momento.
-Para probar sin reloj se puede hacer `POST` local a `http://127.0.0.1:5000/agent` con el
-JSON del «Contrato de entrada» de `GUIA_PARTICIPANTES.md`.
+**Ojo con el trabajo en equipo:** hay **un solo reloj** (`raton8`), y Brain envía sus
+mensajes a la **última** URL registrada. **Solo Luca** ejecuta `python app.py` con ngrok.
+Los demás **nunca** ejecutan `python app.py` (al arrancar se registra y le roba el reloj):
+para probar usan `python tools/chat.py PedidoPienso` (o `Recordatorios`), que llama al
+mismo `/agent` y al mismo LLM sin registrar nada.
 
 **Nunca subas** a GitHub tu URL de ngrok ni tu token de ngrok. `config.py` del repo
 debe quedarse con los valores de plantilla salvo `DEVICE_ID` (cuando se acuerde).
@@ -140,7 +140,9 @@ debe quedarse con los valores de plantilla salvo `DEVICE_ID` (cuando se acuerde)
 ## 6. Entrega
 
 La organización pide entregar la **URL de un repositorio público** (un fork de la plantilla).
-Ver la decisión correspondiente en `docs/DECISIONS.md` antes de la entrega.
+**Decidido:** al final se crea un fork público de la plantilla, se sube allí todo el trabajo
+de `main` y se entrega esa URL. Antes de subir, comprobar que `config.py` no lleva URL ni
+token de ngrok. Detalle en `docs/DECISIONS.md`.
 
 ---
 
@@ -149,12 +151,13 @@ Ver la decisión correspondiente en `docs/DECISIONS.md` antes de la entrega.
 ### Equipo
 | Persona | GitHub | Rama personal | Área asignada | Memoria |
 |---|---|---|---|---|
-| Luca | luca-snxz | `luca` | (por decidir) | `docs/log/luca-snxz.md` |
-| Eric | epl1185 | `eric` | (por decidir) | `docs/log/epl1185.md` |
-| Héctor | RecklessCat55 | `hector` | (por decidir) | `docs/log/RecklessCat55.md` |
-| Samuel | Samuraky | `samuel` | (por decidir) | `docs/log/Samuraky.md` |
+| Luca | luca-snxz | `luca` | PedidoPienso: prompt, estados, crear pedido + servidor del reloj | `docs/log/luca-snxz.md` |
+| Eric | epl1185 | `eric` | PedidoPienso: reglas de negocio (`validaciones.py`) | `docs/log/epl1185.md` |
+| Héctor | RecklessCat55 | `hector` | Datos de Brain + matching (`matching.py`), después opcionales de pienso | `docs/log/RecklessCat55.md` |
+| Samuel | Samuraky | `samuel` | Agente Recordatorios completo | `docs/log/Samuraky.md` |
 
-El reparto se está discutiendo en `docs/PLAN.md`. Cuando se decida, se apunta en esta tabla.
+Reparto decidido el 2026-11-28 (por agentes). La tarea detallada de cada uno está en
+`docs/tareas/<usuario-github>.md` y lo común en `docs/tareas/COMUN.md`.
 
 ### Quién eres
 Al empezar, la persona te dirá quién es (Luca, Eric, Héctor o Samuel). Si no lo dice,
@@ -163,7 +166,7 @@ pregúntaselo antes de tocar nada. A partir de ahí trabajas en **su rama person
 
 ### Al empezar cada sesión
 1. `git fetch origin`, cámbiate a la rama personal (`git checkout <rama>`) y ponla al día con `main` (`git merge origin/main`).
-2. Lee `docs/log/<tu-usuario>.md` (tu memoria), `docs/DECISIONS.md` y `docs/PLAN.md`.
+2. Lee `docs/log/<tu-usuario>.md` (tu memoria), `docs/tareas/COMUN.md`, `docs/tareas/<tu-usuario>.md` (tu tarea) y `docs/DECISIONS.md`.
 3. Trabaja solo en la tarea o issue asignada a tu persona.
 
 ### Mientras trabajas

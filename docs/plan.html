@@ -114,7 +114,7 @@ code{overflow-wrap:anywhere}
 
 <header class="band hero">
   <div class="wrap">
-    <h1>Plan del reto: falta decidir quién hace qué</h1>
+    <h1>Plan del reto: repartido por agentes</h1>
     <p class="lead">Resumen visual de <code>docs/PLAN.md</code>. Todo lo que hay aquí son propuestas, no decisiones. Lo que se decida se apunta en <code>docs/DECISIONS.md</code> y en la tabla de equipo de <code>CLAUDE.md</code>.</p>
     <div class="figs">
       <div><b>13</b>bloques de trabajo</div>
@@ -166,7 +166,7 @@ code{overflow-wrap:anywhere}
   <div class="wrap two">
     <div>
       <h2>Equipo</h2>
-      <p class="lead">Cada uno trabaja en su rama y escribe solo en su log.</p>
+      <p class="lead">Decidido el 28-11: reparto por agentes (opción A). Cada uno trabaja en su rama; su tarea está en <code>docs/tareas/</code>.</p>
       <table class="stack">
         <thead><tr><th>Persona</th><th>Rama</th><th>Área</th></tr></thead>
         <tbody id="team"></tbody>
@@ -181,9 +181,9 @@ code{overflow-wrap:anywhere}
         <li>Recordatorios recurrentes («todos los días a las 8») creados como varios recordatorios.</li>
         <li>Interfaz del reloj: iconos o colores según el agente activo y una pantalla de confirmación más clara.</li>
       </ul>
-      <h3 style="margin:28px 0 8px">Dudas para la organización</h3>
+      <h3 style="margin:28px 0 8px">Para la entrega</h3>
       <ul class="list">
-        <li>Nuestro repo no es un fork de la plantilla, y las bases piden entregar un fork público. ¿Vale un repo público normal, o creamos un fork al final y subimos ahí el trabajo?</li>
+        <li><b>Decidido:</b> al final creamos un fork público de la plantilla, subimos ahí todo lo de <code>main</code> y entregamos esa URL. Antes, comprobar que <code>config.py</code> no lleva la URL ni el token de ngrok.</li>
       </ul>
     </div>
   </div>
@@ -240,8 +240,8 @@ const decs=[
 ];
 document.getElementById('decs').innerHTML=decs.map((d,i)=>`<div class="dec"><div class="st">Pendiente · ${i+1} de 6</div><h3>${d[0]}</h3><p>${d[1]}</p></div>`).join('');
 
-const team=[['Luca','luca'],['Eric','eric'],['Héctor','hector'],['Samuel','samuel']];
-document.getElementById('team').innerHTML=team.map(t=>`<tr><td>${t[0]}</td><td><code>${t[1]}</code></td><td class="pend">Por decidir</td></tr>`).join('');
+const team=[['Luca','luca','P1 + P5 · prompt, estados, crear pedido y servidor del reloj'],['Eric','eric','P3 + P4 · reglas de negocio de PedidoPienso'],['Héctor','hector','T2 + P2 · datos de Brain y matching, luego P6'],['Samuel','samuel','R1 → R2 · agente Recordatorios, luego T3']];
+document.getElementById('team').innerHTML=team.map(t=>`<tr><td>${t[0]}</td><td><code>${t[1]}</code></td><td>${t[2]}</td></tr>`).join('');
 }
 </script>
 </body>
