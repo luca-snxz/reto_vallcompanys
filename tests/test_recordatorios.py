@@ -452,6 +452,35 @@ class TestDiaSinMes(unittest.TestCase):
         self.assertIn("ya ha pasado", r["reply"])
 
 
+class TestNoEsSalir(unittest.TestCase):
+    """Con el LLM real, «no» al resumen llegaba como REM_EXIT y se salía del agente."""
+
+    def test_no_al_resumen_pregunta_que_cambiar(self):
+        previo = llm("REM_CONFIRM", "regar", "20-08-2027", "17:00")
+        for frase in ("no", "claro que no", "ok mejor no", "no, espera"):
+            r, brain = turno(frase, llm("REM_EXIT", "regar", "20-08-2027", "17:00",
+                                        msg="Hasta luego."), previo)
+            self.assertEqual(estado(r), "REM_CAPTURE", frase)
+            self.assertFalse(r["delete_conversation"], frase)
+            self.assertIn("Qué quieres cambiar", r["reply"], frase)
+            self.assertEqual(brain.creados, [], frase)
+            # Los datos se conservan para poder corregir solo lo necesario.
+            self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Texto"], "regar")
+
+    def test_no_y_salir_si_sale(self):
+        previo = llm("REM_CONFIRM", "regar", "20-08-2027", "17:00")
+        for frase in ("no, quiero salir", "no, adiós", "no gracias, terminar"):
+            r, _ = turno(frase, llm("REM_EXIT", "regar", "20-08-2027", "17:00"), previo)
+            self.assertEqual(estado(r), "REM_EXIT", frase)
+            self.assertTrue(r["delete_conversation"], frase)
+
+    def test_no_sin_recordatorio_no_dice_hasta_luego(self):
+        r, _ = turno("no", llm("REM_EXIT", msg="Hasta luego."))
+        self.assertEqual(estado(r), "REM_WAITING_REQUEST")
+        self.assertFalse(r["delete_conversation"])
+        self.assertNotIn("Hasta luego", r["reply"])
+
+
 class TestTextoParaReloj(unittest.TestCase):
     """El reloj no dibuja « » (watch_ui.cpp, asciiTextForNativeFont): nunca deben llegarle."""
 

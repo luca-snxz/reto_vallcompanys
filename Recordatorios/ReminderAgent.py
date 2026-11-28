@@ -20,6 +20,8 @@ RE_SI = re.compile(
     r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
+# Palabras de salir dentro de una frase más larga («no, quiero salir»).
+RE_SALIR_PALABRA = re.compile(r"\b(?:salir|sal|salgo|terminar|termina|adios|hasta luego)\b")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
 RE_DUDA = re.compile(
     r"\b(?:no|espera|esperate|para|un momento|un segundo|todavia|aun no|mejor no|"
@@ -202,10 +204,21 @@ class ReminderAgent:
         self.log("prev=%s llm=%s reminder=%s", prev_estado, llm_estado, reminder)
 
         # Regla 6: salir en cualquier momento.
-        if llm_estado == "REM_EXIT" or self.es_salida():
+        # El LLM a veces propone REM_EXIT ante un simple «no» («claro que no», «mejor no»).
+        # Un «no» al resumen no es salir: se pregunta qué cambiar. Solo se sale con un «no»
+        # si además dice «salir», «terminar», «adiós»…
+        llm_quiere_salir = llm_estado == "REM_EXIT" and (
+            not self.es_negacion() or RE_SALIR_PALABRA.search(normalizar_frase(self.userMessageText))
+        )
+        if self.es_salida() or llm_quiere_salir:
             self.set_estado("REM_EXIT")
             self.set_message("Salgo de recordatorios. Hasta luego.", "Hasta luego.")
             return
+        if llm_estado == "REM_EXIT":
+            # Se ignora la salida propuesta: también su mensaje («Hasta luego»).
+            llm_estado = ""
+            self.chatGPTResponse["Message_text"] = ""
+            self.chatGPTResponse["Message_voice"] = ""
 
         if llm_estado in ("REM_INFO_LIST", "REM_CANCEL"):
             self.set_estado(llm_estado)
