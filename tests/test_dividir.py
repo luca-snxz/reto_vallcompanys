@@ -117,9 +117,9 @@ class ValidarDividirTest(unittest.TestCase):
         trozos = r["pedidos"]
         self.assertEqual([kilos(t) for t in trozos], [17500, 17500])
         self.assertEqual(por_pienso_silo(trozos), {("CC-31", "1"): 20000, ("CC-31", "2"): 15000})
-        # El silo 1 sale en los dos trozos, siempre bajo la misma linea de CC-31.
+        # Cada trozo lleva su parte de cada silo, bajo una sola linea de CC-31.
         self.assertEqual([[lp["Silo"] for lp in t["Lineas"][0]["LineasPienso"]] for t in trozos],
-                         [["1"], ["1", "2"]])
+                         [["1", "2"], ["1", "2"]])
         for t in trozos:
             self.assertTrue(all(int(lp["Kilos"]) > 0 for l in t["Lineas"] for lp in l["LineasPienso"]))
 

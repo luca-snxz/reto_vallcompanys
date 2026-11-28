@@ -55,9 +55,11 @@ También hace cosas que el reto deja como opcionales:
 
 - Contesta consultas sin crear nada: qué granjas hay, los silos de una granja, su programa o un
   pedido.
-- Parte en pedidos iguales lo que pase de 27000 kg; 30000 kg salen como dos de 15000. Primero
-  valida el pedido entero, para que dos trozos que caben por separado no se pasen juntos. Si
-  Brain crea uno y falla el otro, al reintentar no repite el que ya existe.
+- Parte en pedidos iguales lo que pase de 27000 kg; 30000 kg salen como dos de 15000. Cada
+  trozo lleva su parte de cada pienso y de cada silo. Primero valida el pedido entero, para que
+  dos trozos que caben por separado no se pasen juntos, y después cada trozo por su cuenta, porque
+  cada uno es un pedido de verdad y tiene que cumplir el programa. Si Brain crea uno y falla el
+  otro, al reintentar no repite el que ya existe.
 - Acepta piensos secundarios de engorde en la etapa en la que están, sin pasar de lo que le
   falta a esa etapa.
 - Pone la fecha de entrega. Pedido antes de las 13:00, entrega al día siguiente; después, al
