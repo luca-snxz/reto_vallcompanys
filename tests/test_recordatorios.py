@@ -710,6 +710,73 @@ class TestCancelar(unittest.TestCase):
         self.assertEqual(rem["Texto"], "comprar pienso")
 
 
+class TestDuplicadosYChoques(unittest.TestCase):
+    """Mejora: antes del resumen se avisa de duplicados (mismo texto ese día) y choques
+    (otro recordatorio a la misma hora). Solo avisa: crear sigue necesitando el «sí»."""
+
+    def resumen(self, texto, fecha, hora, brain):
+        return turno("x", llm(texto=texto, fecha=fecha, hora=hora), None, brain)
+
+    def test_sin_pendientes_no_avisa(self):
+        r, _ = self.resumen("regar", "29-11-2026", "09:00", FakeBrain())
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        self.assertNotIn("Ojo", r["reply"])
+        self.assertTrue(r["reply"].endswith("¿Lo creo?"))
+
+    def test_duplicado_mismo_texto_mismo_dia(self):
+        # REGAR = #12 «regar» 29/11 09:00. Mismo texto, mismo día, otra hora: es duplicado.
+        r, brain = self.resumen("Regar", "29-11-2026", "18:00", FakeBrain(pendientes=[REGAR]))
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        self.assertIn('Ojo: ya tienes "regar" mañana a las 9 (#12)', r["reply"])
+        self.assertIn("¿Creo otro igual?", r["reply"])
+        self.assertEqual(r["voice_reply"], "Ojo, ya tienes regar mañana a las 9. ¿Creo otro igual?")
+        self.assertIn("29/11/2026 a las 18:00", r["reply"])  # el resumen sigue ahí
+        self.assertEqual(brain.creados, [])
+
+    def test_mismo_texto_otro_dia_no_es_duplicado(self):
+        r, _ = self.resumen("regar", "30-11-2026", "09:00", FakeBrain(pendientes=[REGAR]))
+        self.assertNotIn("Ojo", r["reply"])
+
+    def test_choque_misma_hora_otro_texto(self):
+        r, _ = self.resumen("vacunar", "29-11-2026", "09:00", FakeBrain(pendientes=[REGAR]))
+        self.assertIn('A las 09:00 ya suena "regar" (#12)', r["reply"])
+        self.assertIn("¿Lo pongo igualmente?", r["reply"])
+        self.assertEqual(r["voice_reply"], "A esa hora ya suena regar. ¿Lo pongo igualmente?")
+
+    def test_alarmas_sin_texto_el_mismo_dia_son_duplicado(self):
+        # ALARMA = #13 sin texto 30/11 07:30
+        r, _ = self.resumen("", "30-11-2026", "08:00", FakeBrain(pendientes=[ALARMA]))
+        self.assertIn('ya tienes "alarma"', r["reply"])
+
+    def test_si_crea_igualmente(self):
+        brain = FakeBrain(pendientes=[REGAR])
+        r1, _ = self.resumen("regar", "29-11-2026", "18:00", brain)
+        r2, _ = turno("sí", llm("REM_CREATE", "regar", "29-11-2026", "18:00"), r1["agent_state"], brain)
+        self.assertEqual(len(brain.creados), 1)
+        self.assertIn("creado", r2["reply"])
+
+    def test_no_tras_el_aviso_no_crea(self):
+        brain = FakeBrain(pendientes=[REGAR])
+        r1, _ = self.resumen("regar", "29-11-2026", "18:00", brain)
+        r2, _ = turno("no", llm("REM_CAPTURE", "regar", "29-11-2026", "18:00"), r1["agent_state"], brain)
+        self.assertEqual(brain.creados, [])
+        self.assertEqual(estado(r2), "REM_CAPTURE")
+
+    def test_error_de_brain_al_listar_no_bloquea(self):
+        r, _ = self.resumen("regar", "29-11-2026", "09:00", FakeBrain(falla_lista=True))
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        self.assertTrue(r["reply"].endswith("¿Lo creo?"))
+
+    def test_coincidencias_puras(self):
+        from Recordatorios import consultas
+        cuando = datetime(2026, 11, 29, 9, 0)
+        dup, choq = consultas.coincidencias([REGAR, ALARMA, VACUNAR], cuando, "¡Regar!")
+        self.assertEqual([r["reminder_id"] for r in dup], ["12"])
+        self.assertEqual(choq, [])
+        dup, choq = consultas.coincidencias([REGAR], cuando, "vacunar")
+        self.assertEqual((dup, [r["reminder_id"] for r in choq]), ([], ["12"]))
+
+
 class TestTextoParaReloj(unittest.TestCase):
     """El reloj no dibuja « » (watch_ui.cpp, asciiTextForNativeFont): nunca deben llegarle."""
 

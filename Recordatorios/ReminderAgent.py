@@ -487,7 +487,49 @@ class ReminderAgent:
             self.handle_info_state()
         elif estado == "REM_CANCEL":
             self.handle_cancel_state()
+        elif estado == "REM_CONFIRM":
+            self.avisar_coincidencias()  # solo lee de Brain: nunca crea nada
         # REM_WAITING_REQUEST, REM_CAPTURE, REM_CONFIRM: nunca se crea nada.
+
+    def avisar_coincidencias(self):
+        """Mejora: antes de confirmar, avisa si ya hay uno igual ese día o otro a esa hora.
+
+        Solo avisa: el usuario decide con su «sí» como siempre. Si Brain falla al listar,
+        se enseña el resumen sin aviso (no se bloquea la creación por no poder comprobarlo).
+        """
+        reminder = self.chatGPTResponse["ModelParms"]["Reminder"]
+        fecha = fechas.parse_fecha(reminder.get("Fecha"))
+        hora = fechas.parse_hora(reminder.get("Hora"))
+        if not fecha or not hora:
+            return
+        cuando = fechas.combinar(fecha, hora)
+        try:
+            pendientes, _ = self.pendientes(limit=50)
+        except Exception as error:
+            if self.logger:
+                self.logger.warning("No se pudo comprobar duplicados: %s", error)
+            return
+        duplicados, choques = consultas.coincidencias(pendientes, cuando, reminder.get("Texto"))
+        hoy = self.ahora().date()
+        resumen = self.chatGPTResponse["Message_text"].replace("\n¿Lo creo?", "")
+        if duplicados:
+            otro = duplicados[0]
+            cuando_otro = consultas.cuando_hablado(consultas.instante(otro), hoy)
+            etiqueta = consultas.etiqueta(otro)
+            self.set_message(
+                f'Ojo: ya tienes "{etiqueta}" {cuando_otro} (#{otro.get("reminder_id")}).\n'
+                f"{resumen}\n¿Creo otro igual?",
+                f"Ojo, ya tienes {etiqueta} {cuando_otro}. ¿Creo otro igual?",
+            )
+        elif choques:
+            otro = choques[0]
+            etiqueta = consultas.etiqueta(otro)
+            hora_txt = fechas.hora_legible(cuando)
+            self.set_message(
+                f'A las {hora_txt} ya suena "{etiqueta}" (#{otro.get("reminder_id")}).\n'
+                f"{resumen}\n¿Lo pongo igualmente?",
+                f"A esa hora ya suena {etiqueta}. ¿Lo pongo igualmente?",
+            )
 
     def handle_create_state(self):
         parms = self.chatGPTResponse["ModelParms"]

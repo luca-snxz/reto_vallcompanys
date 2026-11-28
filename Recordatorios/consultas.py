@@ -83,6 +83,32 @@ def texto_lista(reminders, ahora):
     return pantalla, voz
 
 
+def _texto_comparable(texto):
+    """'Regar!' y 'regar' son el mismo recordatorio; '' es una alarma sin texto."""
+    return " ".join(re.findall(r"[a-zñ0-9]+", fechas.quitar_acentos(texto or "")))
+
+
+def coincidencias(reminders, cuando, texto):
+    """Pendientes que se parecen al recordatorio que se va a crear.
+
+    Devuelve (duplicados, choques):
+    - duplicados: mismo texto el mismo día (el error típico por voz: pedirlo dos veces).
+    - choques: otro recordatorio, con otro texto, a la misma hora exacta.
+    """
+    nuevo = _texto_comparable(texto)
+    duplicados, choques = [], []
+    for r in ordenar(reminders):
+        otro = instante(r)
+        if not otro:
+            continue
+        mismo_texto = _texto_comparable(r.get("text")) == nuevo
+        if mismo_texto and otro.date() == cuando.date():
+            duplicados.append(r)
+        elif not mismo_texto and otro.replace(second=0) == cuando.replace(second=0):
+            choques.append(r)
+    return duplicados, choques
+
+
 def id_en_texto(texto_normalizado):
     """Número de recordatorio dicho por el usuario («cancela el recordatorio 12»), o None."""
     m = RE_ID.search(texto_normalizado)
