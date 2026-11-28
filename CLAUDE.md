@@ -1,4 +1,4 @@
-# CLAUDE.md — Reto Vall Companys (HackEPS 2026)
+# CLAUDE.md: Reto Vall Companys (HackEPS 2026)
 
 Este proyecto lo hacen 4 personas, cada una con su propio Claude en su ordenador.
 Todos los Claudes leéis este archivo al empezar. Seguidlo siempre.

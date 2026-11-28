@@ -858,7 +858,9 @@ class PedidoPiensoAgent:
         hechos = {c.get("Clave"): c.get("PedidoId") for c in creados}
         ids = []
         for numero, trozo in enumerate(trozos, 1):
-            clave = self._clave_trozo(trozo)
+            # La posición va en la clave: dos trozos pueden ser iguales (60000 kg en un silo son
+            # 3 de 20000) y cada uno es un pedido distinto que hay que crear.
+            clave = f"{numero}/{len(trozos)} {self._clave_trozo(trozo)}"
             if clave in hechos:
                 ids.append(hechos[clave])
                 continue

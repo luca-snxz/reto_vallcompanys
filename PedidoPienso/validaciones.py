@@ -274,6 +274,7 @@ def validar_pedido(pedido, brain_api, dividir=False):
     resultado["pedido_normalizado"] = pedido
     errores = resultado["errores"]
     granja = pedido["Granja"]
+    programa = None  # (tipo, rows, piensos): para validar cada trozo si hay que dividir
 
     if not granja:
         errores.append("Falta la granja.")
@@ -307,6 +308,7 @@ def validar_pedido(pedido, brain_api, dividir=False):
             errores.extend(errores_catalogo)
             if not errores_catalogo:
                 rows = program.get("rows") or []
+                programa = (tipo, rows, piensos)
                 if tipo == "MADRES":
                     errores.extend(validar_programa_madres(pedido, rows))
                 elif tipo == "ENGORDE":
@@ -318,12 +320,25 @@ def validar_pedido(pedido, brain_api, dividir=False):
 
     resultado["ok"] = not errores and resultado["pregunta"] is None
     if dividir and resultado["ok"]:
-        _dividir(resultado)
+        _dividir(resultado, programa)
     return resultado
 
 
-def _dividir(resultado):
-    """Opcional 2: parte el pedido ya validado entero y comprueba cada trozo (5000-27000 kg)."""
+def _errores_programa(pedido, programa):
+    tipo, rows, piensos = programa
+    if tipo == "MADRES":
+        return validar_programa_madres(pedido, rows)
+    if tipo == "ENGORDE":
+        return validar_programa_engorde(pedido, rows, piensos)
+    return []
+
+
+def _dividir(resultado, programa=None):
+    """Opcional 2: parte el pedido ya validado entero y comprueba cada trozo (5000-27000 kg).
+
+    Cada pedido generado tiene que cumplir todas las reglas por si solo. Silos y maximos ya
+    cumplen, porque el pedido entero los cumple. El minimo para pasar de etapa no: un trozo
+    puede llevar poco pienso de la etapa actual. Por eso se valida el programa trozo a trozo."""
     pedido = resultado["pedido_normalizado"]
     total = sum(kilos_por_silo(pedido).values())
     if total <= KILOS_MAX_PEDIDO:
@@ -334,4 +349,13 @@ def _dividir(resultado):
         resultado["errores"].append(f"Total {total} kg. El maximo es {KILOS_MAX_PEDIDO} kg.")
         resultado["ok"] = False
         return
+    for trozo in trozos if programa else []:
+        errores = _errores_programa(trozo, programa)
+        if errores:
+            resultado["errores"].append(
+                f"Partido en {len(trozos)} pedidos, cada uno tiene que cumplir el programa "
+                f"por si solo. {errores[0]}"
+            )
+            resultado["ok"] = False
+            return
     resultado["pedidos"] = trozos
