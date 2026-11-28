@@ -10,6 +10,7 @@ from PedidoPienso.validaciones import (  # noqa: E402
     kilos_por_silo,
     limites_etapa,
     validar_kilos,
+    validar_programa_madres,
     validar_silos,
 )
 
@@ -85,6 +86,27 @@ class TestSilos(unittest.TestCase):
 
     def test_silo_de_otra_granja(self):
         self.assertEqual(len(validar_silos(pedido(("CC-31", [("1000", "9")])), self.SILOS)), 1)
+
+
+class TestProgramaMadres(unittest.TestCase):
+    ROWS = [
+        {"Granja": "0001", "Pienso": "M-01", "Descripcion": "Gestacion", "Silo": 1},
+        {"Granja": "0001", "Pienso": "M-02", "Descripcion": "Lactacion", "Silo": 2},
+    ]
+
+    def test_pienso_correcto_en_cada_silo(self):
+        p = pedido(("M-01", [("3000", "1")]), ("M-02", [("3000", "2")]))
+        self.assertEqual(validar_programa_madres(p, self.ROWS), [])
+
+    def test_pienso_en_silo_equivocado(self):
+        p = pedido(("M-01", [("3000", "1"), ("3000", "2")]))
+        self.assertEqual(len(validar_programa_madres(p, self.ROWS)), 1)
+
+    def test_silo_sin_programa(self):
+        self.assertEqual(len(validar_programa_madres(pedido(("M-01", [("6000", "3")])), self.ROWS)), 1)
+
+    def test_silo_como_texto_con_ceros(self):
+        self.assertEqual(validar_programa_madres(pedido(("M-02", [("6000", "02")])), self.ROWS), [])
 
 
 class TestEtapas(unittest.TestCase):

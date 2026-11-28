@@ -86,6 +86,25 @@ def validar_silos(pedido, silos):
     return errores
 
 
+def validar_programa_madres(pedido, rows):
+    """Regla 6 (MADRES): el pienso de cada linea debe ser el que el programa asigna a su silo.
+
+    `rows` es get_farm_program(granja)["program"]["rows"]. Sin etapas.
+    """
+    permitidos = {}
+    for row in rows or []:
+        silo = normalizar_silo(row.get("Silo"))
+        permitidos.setdefault(silo, set()).add(str(row.get("Pienso") or "").strip())
+    errores = []
+    for pienso, silo, _ in iterar_lineas(pedido):
+        if silo not in permitidos:
+            errores.append(f"El silo {silo} no tiene pienso en el programa.")
+        elif pienso not in permitidos[silo]:
+            opciones = ", ".join(sorted(permitidos[silo]))
+            errores.append(f"El silo {silo} no admite {pienso}. Admite: {opciones}.")
+    return errores
+
+
 def etapa_actual(rows):
     """ENGORDE: la etapa mas alta con Real > 0; si todas son 0, la etapa 1."""
     con_consumo = [int(r["Etapa"]) for r in rows if (r.get("Real") or 0) > 0]
