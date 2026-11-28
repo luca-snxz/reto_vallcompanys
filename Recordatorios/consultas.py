@@ -153,6 +153,22 @@ def texto_dia(reminders, dia, hoy):
     return pantalla, voz
 
 
+def describir_cambio(datos, cuando):
+    """(pantalla, voz) de la pregunta para cambiar el tono o el texto de uno ya creado."""
+    """'¿Cambio "regar" a tono2?' / '¿Cambio "regar" por "regar el huerto"?'"""
+    pantalla = f'¿Cambio "{datos["texto"]}"' if datos.get("texto") else "¿Cambio la alarma"
+    voz = f'¿Cambio {datos["texto"]}' if datos.get("texto") else "¿Cambio la alarma"
+    if datos.get("nuevo_texto"):
+        pantalla += f' por "{datos["nuevo_texto"]}"'
+        voz += f' por {datos["nuevo_texto"]}'
+    if datos.get("nuevo_tono"):
+        union = ", con" if datos.get("nuevo_texto") else " a"
+        pantalla += f"{union} {datos['nuevo_tono']}"
+        numero = datos["nuevo_tono"].replace("tono", "")
+        voz += f", con el tono {numero}" if datos.get("nuevo_texto") else f" al tono {numero}"
+    return f"{pantalla}?\n{cuando:%d/%m/%Y} {cuando:%H:%M}", f"{voz}?"
+
+
 def describir_movimiento(texto, antes, despues, hoy):
     """(pantalla, voz) de la pregunta para mover uno: '¿Muevo "regar" de las 09:00 a las
     10:00?' (mismo día) o '¿Muevo "regar" del 29/11 09:00 al 30/11 10:00?'."""
@@ -207,6 +223,31 @@ def palabras_clave(texto_normalizado, vacias_extra=()):
     texto = fechas.quitar_horas(texto_normalizado)
     return {p for p in re.findall(r"[a-zñ]+", texto)
             if p not in _VACIAS and p not in vacias_extra and len(p) >= 3}
+
+
+_HORAS_LETRA = {"una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7,
+                "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12}
+RE_HORA_ORIGEN = re.compile(
+    r"\b(?:el|la|lo) de (?:la|las) (\d{1,2}|" + "|".join(_HORAS_LETRA) + r")"
+    r"(?::(\d{2})| y (media|cuarto))?\b"
+)
+
+
+def buscar_por_hora(reminders, texto_normalizado):
+    """«Pasa el de las 9 a las 10»: (los que suenan a las 9, la frase sin «el de las 9»).
+
+    Si la frase no dice «el de las N», devuelve (None, frase). Las 9 valen para las 9:00 y
+    las 21:00: si hay de los dos, se pregunta cuál (límite 3 del log de Eric).
+    """
+    texto = texto_normalizado or ""
+    m = RE_HORA_ORIGEN.search(texto)
+    if not m:
+        return None, texto
+    hora = _HORAS_LETRA.get(m.group(1)) or int(m.group(1))
+    minuto = int(m.group(2)) if m.group(2) else {"media": 30, "cuarto": 15}.get(m.group(3), 0)
+    encontrados = [r for r in reminders if instante(r) and instante(r).hour % 12 == hora % 12
+                   and instante(r).minute == minuto]
+    return encontrados, re.sub(r"\s+", " ", texto[:m.start()] + " " + texto[m.end():]).strip()
 
 
 def buscar_por_texto(reminders, texto_normalizado, vacias_extra=()):

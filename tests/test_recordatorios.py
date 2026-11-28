@@ -1600,5 +1600,70 @@ class TestMoverNoEsCrear(unittest.TestCase):
         self.assertEqual(r["agent_state"]["ModelParms"]["PendienteMover"]["id"], "14")
 
 
+class TestMoverPorHora(unittest.TestCase):
+    """Límite 3 del log de Eric: «pasa el de las 9 a las 10» pedía el número."""
+
+    def test_uno_a_esa_hora(self):
+        brain = FakeBrain(pendientes=[REGAR, VACUNAR, ALARMA])
+        r, _ = turno("pasa el de las 9 a las 10 de la mañana", llm("REM_CAPTURE", hora="10:00"), None, brain)
+        self.assertEqual(estado(r), "REM_CONFIRM", r["reply"])
+        self.assertIn('¿Muevo "regar" de las 09:00 a las 10:00?', r["reply"])
+        r, _ = turno("cambia el de las siete y media a las 8 de la mañana", llm("REM_CAPTURE", hora="08:00"),
+                     None, brain)
+        self.assertIn("¿Muevo la alarma de las 07:30 a las 08:00?", r["reply"])
+
+    def test_dos_a_esa_hora_pregunta_y_el_destino_es_la_otra(self):
+        noche = pendiente(18, "cerrar", "2026-11-29T21:00:00")
+        brain = FakeBrain(pendientes=[REGAR, noche, ALARMA])
+        r, _ = turno("pasa el de las 9 a las 10 de la mañana", llm("REM_CAPTURE", hora="10:00"), None, brain)
+        self.assertTrue(r["reply"].startswith("[ELIGE] ¿Cuál muevo?"), r["reply"])
+        self.assertIn("#12", r["reply"])
+        self.assertIn("#18", r["reply"])
+        self.assertNotIn("#13", r["reply"])
+        r, _ = turno("el 12", llm("REM_CAPTURE", hora="10:00"), r["agent_state"], brain)
+        self.assertIn('¿Muevo "regar" de las 09:00 a las 10:00?', r["reply"])
+
+
+class TestCambiarTonoOTexto(unittest.TestCase):
+    """Límite 2 del log de Eric. Brain no tiene «modificar»: como al mover, PRIMERO se crea
+    el nuevo (misma hora, con el cambio) y SOLO si sale bien se cancela el viejo."""
+
+    def brain(self):
+        return FakeBrain(pendientes=[REGAR, VACUNAR, ALARMA])
+
+    def test_tono(self):
+        brain = self.brain()
+        r, _ = turno("cambia el tono del de regar a tono 2", llm("REM_CAPTURE", "regar", tono="tono2"), None, brain)
+        self.assertEqual(estado(r), "REM_CONFIRM", r["reply"])
+        self.assertEqual(r["reply"], '[CONFIRMA] ¿Cambio "regar" a tono2?\n29/11/2026 09:00')
+        self.assertEqual(r["voice_reply"], "¿Cambio regar al tono 2?")
+        self.assertEqual(brain.creados, [])  # hasta el «sí», nada
+        r, brain = turno("sí", llm("REM_CREATE"), r["agent_state"], brain)
+        self.assertEqual(brain.creados, [{"text": "regar", "scheduled_at": "2026-11-29 09:00", "tone": "tono2"}])
+        self.assertEqual(brain.cancelados, ["12"])
+        self.assertTrue(r["reply"].startswith('[OK] Cambiado: "regar"'), r["reply"])
+
+    def test_texto(self):
+        brain = self.brain()
+        r, _ = turno("cambia el texto del 12 por regar el huerto", llm("REM_CAPTURE", "regar el huerto"),
+                     None, brain)
+        self.assertEqual(r["reply"], '[CONFIRMA] ¿Cambio "regar" por "regar el huerto"?\n29/11/2026 09:00')
+        r, brain = turno("sí", llm("REM_CREATE"), r["agent_state"], brain)
+        self.assertEqual(brain.creados[0]["text"], "regar el huerto")
+        self.assertEqual(brain.cancelados, ["12"])
+
+    def test_no_no_toca_nada(self):
+        brain = self.brain()
+        r, _ = turno("cambia el de regar al tono 3", llm("REM_CAPTURE", "regar", tono="tono3"), None, brain)
+        r, brain = turno("no", llm("REM_CAPTURE"), r["agent_state"], brain)
+        self.assertEqual((brain.creados, brain.cancelados), ([], []))
+
+    def test_crear_con_tono_no_es_cambiar(self):
+        r, brain = turno("recuérdame regar mañana a las 9 de la mañana con el tono 2",
+                         llm("REM_CAPTURE", "regar", "29-11-2026", "09:00", "tono2"), None, self.brain())
+        self.assertIsNone(r["agent_state"]["ModelParms"].get("PendienteMover"))
+        self.assertEqual(estado(r), "REM_CONFIRM", r["reply"])
+
+
 if __name__ == "__main__":
     unittest.main()
