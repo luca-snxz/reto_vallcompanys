@@ -253,11 +253,18 @@ class ReminderAgent:
             self.set_estado(llm_estado)
             return
 
-        # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
-        self.resolver_dia_sin_mes(reminder)
-
-        # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
-        pendiente = self.resolver_franja(reminder)
+        # «en 10 minutos», «dentro de 2 horas»: lo calcula el código desde ahora (no el LLM).
+        minutos = fechas.minutos_relativos(texto)
+        if minutos is not None:
+            instante = fechas.sumar_minutos(self.ahora(), minutos)
+            reminder["Fecha"] = instante.strftime(fechas.FORMATO_FECHA)
+            reminder["Hora"] = instante.strftime(fechas.FORMATO_HORA)
+            pendiente = None  # una hora relativa no es ambigua: no se pregunta mañana/tarde
+        else:
+            # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
+            self.resolver_dia_sin_mes(reminder)
+            # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
+            pendiente = self.resolver_franja(reminder)
         if pendiente:
             self.chatGPTResponse["ModelParms"]["PendienteHora"] = pendiente
             reminder["Hora"] = ""
