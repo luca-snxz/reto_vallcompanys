@@ -86,6 +86,23 @@ def validar_silos(pedido, silos):
     return errores
 
 
+def validar_catalogo(pedido, piensos, tipo_granja):
+    """Regla 6 (catalogo): el pienso existe y es del circuito de la granja.
+
+    En get_piensos(), `Etapa` con valor -> ENGORDE; `None` -> MADRES. No se mezclan.
+    """
+    catalogo = {str(p.get("Pienso") or "").strip(): p for p in piensos or []}
+    tipo = str(tipo_granja or "").strip().upper()
+    errores = []
+    for pienso in dict.fromkeys(p for p, _, _ in iterar_lineas(pedido)):
+        datos = catalogo.get(pienso)
+        if datos is None:
+            errores.append(f"El pienso {pienso} no existe.")
+        elif (datos.get("Etapa") is not None) != (tipo == "ENGORDE"):
+            errores.append(f"El pienso {pienso} no es para granjas de {tipo}.")
+    return errores
+
+
 def validar_programa_madres(pedido, rows):
     """Regla 6 (MADRES): el pienso de cada linea debe ser el que el programa asigna a su silo.
 

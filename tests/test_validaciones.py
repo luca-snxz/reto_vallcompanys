@@ -9,6 +9,7 @@ from PedidoPienso.validaciones import (  # noqa: E402
     etapa_actual,
     kilos_por_silo,
     limites_etapa,
+    validar_catalogo,
     validar_kilos,
     validar_programa_engorde,
     validar_programa_madres,
@@ -192,6 +193,29 @@ class TestProgramaEngorde(unittest.TestCase):
         rows = [fila_engorde(1, "CC-11", 0), fila_engorde(2, "CC-21", 0)]
         self.assertEqual(validar_programa_engorde(pedido(("CC-11", [("6000", "1")])), rows, PIENSOS_ENGORDE), [])
         self.assertEqual(len(validar_programa_engorde(pedido(("CC-21", [("6000", "1")])), rows, PIENSOS_ENGORDE)), 1)
+
+
+class TestCatalogo(unittest.TestCase):
+    PIENSOS = PIENSOS_ENGORDE + [
+        {"Pienso": "M-01", "Descripcion": "", "Principal": True, "Medicado": False, "Etapa": None},
+    ]
+
+    def test_pienso_de_engorde_en_granja_engorde(self):
+        self.assertEqual(validar_catalogo(pedido(("CC-31", [("6000", "1")])), self.PIENSOS, "ENGORDE"), [])
+
+    def test_pienso_de_madres_en_granja_madres(self):
+        self.assertEqual(validar_catalogo(pedido(("M-01", [("6000", "1")])), self.PIENSOS, "MADRES"), [])
+
+    def test_no_se_mezclan_circuitos(self):
+        self.assertEqual(len(validar_catalogo(pedido(("M-01", [("6000", "1")])), self.PIENSOS, "ENGORDE")), 1)
+        self.assertEqual(len(validar_catalogo(pedido(("CC-31", [("6000", "1")])), self.PIENSOS, "MADRES")), 1)
+
+    def test_pienso_inexistente(self):
+        self.assertEqual(len(validar_catalogo(pedido(("ZZ-00", [("6000", "1")])), self.PIENSOS, "MADRES")), 1)
+
+    def test_un_error_por_pienso_aunque_vaya_a_varios_silos(self):
+        p = pedido(("M-01", [("3000", "1"), ("3000", "2")]))
+        self.assertEqual(len(validar_catalogo(p, self.PIENSOS, "ENGORDE")), 1)
 
 
 if __name__ == "__main__":
