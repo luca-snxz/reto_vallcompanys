@@ -1242,8 +1242,12 @@ void clearChatHistory() {
   preferences.remove(CHAT_PREF_KEY);
   preferences.end();
 
-  USBSerial.println("Historial de chat eliminado");
-  setStatusMessage("Historial eliminado", RGB565_GREEN);
+  USBSerial.println("Historial de chat eliminado (la conversacion sigue abierta en Brain)");
+  // Esto solo vacia los bocadillos del reloj: en Brain sigue el mismo agente
+  // hasta que el usuario dice "salir". Se avisa para que no crea que ha
+  // empezado de cero. La barra corta a kStatusBarMaxChars (25) letras, asi que
+  // va la forma corta; que se ha borrado ya se ve porque desaparece el chat.
+  setStatusMessage("Para cambiar di \"salir\"", RGB565_GREEN);
 }
 
 int chatMaxCharsPerLine() {
