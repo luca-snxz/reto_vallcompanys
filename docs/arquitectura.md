@@ -65,10 +65,10 @@ Estado entre mensajes: claves extra dentro de ModelParms (Brain guarda agent_sta
 | **P0** | Un «sí» solo vale si lo dice el usuario y para lo que se le preguntó | `PedidoPiensoAgent.py`, `ReminderAgent.py` | Ya (F2-01, F2-03) | #41, #42 |
 | **P0** | Avisar de lo ya creado al salir de un pedido dividido a medias | `PedidoPiensoAgent.py` | Ya (F2-02) | #43 |
 | P1 | Esquema de `ModelParms` escrito (sección 4) | este documento | **Ya** (solo documento) | — |
-| P1 | Quitar los stubs de `PedidoPiensoAgent.py` | `PedidoPiensoAgent.py` | Tras las pruebas por voz | por crear (A) |
-| P1 | Una regla, un sitio: etapa, kilos, normalizar, catalán | `validaciones.py`, `opcionales.py`, los dos agentes, `lexico.py` nuevo | Tras las pruebas por voz | por crear (B) |
-| P1 | Orden de prioridades escrito al principio de cada `validateResponse` | los dos agentes | Tras las pruebas por voz | por crear (C) |
-| P2 | Partir los dos agentes grandes | los dos agentes, módulos nuevos | Después de la demo | por crear (D) |
+| P1 | Quitar los stubs de `PedidoPiensoAgent.py` | `PedidoPiensoAgent.py` | Tras las pruebas por voz | #46 |
+| P1 | Una regla, un sitio: etapa, kilos, normalizar, catalán | `validaciones.py`, `opcionales.py`, los dos agentes, `lexico.py` nuevo | Tras las pruebas por voz | #47 |
+| P1 | Orden de prioridades escrito al principio de cada `validateResponse` | los dos agentes | Tras las pruebas por voz | #48 |
+| P2 | Partir los dos agentes grandes | los dos agentes, módulos nuevos | Después de la demo | #49 |
 
 Los P0 no son arquitectura: son reglas obligatorias y ya tienen ficha. Están aquí porque comparten
 causa (sección 3) y la forma de arreglarlos debería ser la misma en los dos agentes.
@@ -231,6 +231,6 @@ después de la demo.
 ## 8. Tareas
 
 1. [ ] F2-01, F2-02 (Héctor) y F2-03 (Eric) con la regla de la sección 3.
-2. [ ] Crear las issues A, B, C y D y poner su número en la tabla de la sección 2.
+2. [x] Issues creadas: A #46, B #47, C #48, D #49.
 3. [ ] Tras las pruebas por voz: A, luego B, luego C, una PR cada una desde `main`.
 4. [ ] Archivar la rama local `hector-adr001-arquitectura` cuando B esté en `main`.
