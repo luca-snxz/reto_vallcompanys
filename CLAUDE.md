@@ -147,23 +147,29 @@ Ver la decisión correspondiente en `docs/DECISIONS.md` antes de la entrega.
 ## 7. Reglas de trabajo en equipo (para todos los Claudes)
 
 ### Equipo
-| Persona | GitHub | Área asignada | Memoria |
-|---|---|---|---|
-| ? | luca-snxz | (por decidir) | `docs/log/luca-snxz.md` |
-| ? | epl1185 | (por decidir) | `docs/log/epl1185.md` |
-| ? | RecklessCat55 | (por decidir) | `docs/log/RecklessCat55.md` |
-| ? | Samuraky | (por decidir) | `docs/log/Samuraky.md` |
+| Persona | GitHub | Rama personal | Área asignada | Memoria |
+|---|---|---|---|---|
+| Luca | luca-snxz | `luca` | (por decidir) | `docs/log/luca-snxz.md` |
+| Eric | epl1185 | `eric` | (por decidir) | `docs/log/epl1185.md` |
+| Héctor | RecklessCat55 | `hector` | (por decidir) | `docs/log/RecklessCat55.md` |
+| Samuel | Samuraky | `samuel` | (por decidir) | `docs/log/Samuraky.md` |
 
 El reparto se está discutiendo en `docs/PLAN.md`. Cuando se decida, se apunta en esta tabla.
 
+### Quién eres
+Al empezar, la persona te dirá quién es (Luca, Eric, Héctor o Samuel). Si no lo dice,
+pregúntaselo antes de tocar nada. A partir de ahí trabajas en **su rama personal**
+(tabla de arriba) y escribes solo en **su** archivo de memoria.
+
 ### Al empezar cada sesión
-1. `git fetch origin` y pon tu rama al día con `main` (`git merge origin/main`).
+1. `git fetch origin`, cámbiate a la rama personal (`git checkout <rama>`) y ponla al día con `main` (`git merge origin/main`).
 2. Lee `docs/log/<tu-usuario>.md` (tu memoria), `docs/DECISIONS.md` y `docs/PLAN.md`.
 3. Trabaja solo en la tarea o issue asignada a tu persona.
 
 ### Mientras trabajas
 - **Nunca** hagas commit ni push directamente a `main`.
-- Una rama por tarea: `<usuario>/<issue>-<descripcion-corta>` (ej. `Samuraky/12-matching-granja`).
+- Trabaja en tu rama personal. Si quieres separar una tarea grande, crea una subrama desde la tuya: `<rama>-<descripcion-corta>` (ej. `samuel-matching-granja`; no uses `/`, git no permite `samuel` y `samuel/...` a la vez).
+- Para llevar tu trabajo a `main`: push de tu rama y PR hacia `main`. Haz PR a menudo para que los demás tengan tus cambios.
 - Toca solo los archivos de tu área. Si necesitas cambiar algo compartido (estructura del JSON,
   estados, `config.py`, `requirements.txt`, helpers comunes), anótalo en `docs/DECISIONS.md`
   en la misma PR y avísalo en la descripción.
