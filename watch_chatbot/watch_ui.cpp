@@ -192,7 +192,9 @@ UiStatusKind currentStatusKind() {
 
 String statusBarLabel(UiStatusKind kind) {
   switch (kind) {
-    case UI_STATUS_READY: return "Toca BOOT y habla";
+    // «Pulsa y suelta»: quien usa emisora mantiene pulsado, y aqui mantener BOOT
+    // sube el volumen y no graba (investigacion UX, efecto walkie-talkie).
+    case UI_STATUS_READY: return "Pulsa y suelta BOOT";
     case UI_STATUS_RECORDING: return "Grabando";
     case UI_STATUS_THINKING: return "Pensando...";
     case UI_STATUS_SPEAKING: return "Hablando...";
@@ -355,8 +357,9 @@ void drawWelcomePanel() {
   drawMicIcon(cx, 152, 100, uiLightBackground(), uiLightGreen());
   drawCenteredUiText("Pide pienso", 244, 3, uiLightInk());
   drawCenteredUiText("o un aviso", 278, 3, uiLightInk());
-  drawCenteredUiText("Mantener BOOT:", 336, 2, uiLightMuted());
-  drawCenteredUiText("volumen", 358, 2, uiLightMuted());
+  drawCenteredUiText("Pulsa BOOT y suelta", 326, 2, uiLightGreen());
+  drawCenteredUiText("para hablar", 348, 2, uiLightGreen());
+  drawCenteredUiText("Mantener: volumen", 378, 2, uiLightMuted());
 }
 
 // Grabando: pantalla entera para que se vea que el reloj esta escuchando.
@@ -1246,6 +1249,152 @@ void clearChatHistory() {
   setStatusMessage("Historial eliminado", RGB565_GREEN);
 }
 
+// ---------------------------------------------------------------------------
+// Tarjetas (investigacion UX del reloj; docs/DECISIONS.md, "Tarjetas del reloj").
+// El agente empieza la respuesta con [INFO], [ELIGE], [CONFIRMA], [OK] o [ERROR].
+// Aqui se quita la etiqueta y la respuesta se pinta como tarjeta: banda de color
+// con icono y palabra, para saber de reojo si es un borrador, si ya esta hecho o
+// si hay que corregir algo. Sin etiqueta (o con una que no conocemos), burbuja de
+// siempre: si el agente cambia, el reloj no se rompe.
+// ---------------------------------------------------------------------------
+
+enum ChatCardKind {
+  CHAT_CARD_NONE = 0,
+  CHAT_CARD_INFO,
+  CHAT_CARD_CHOOSE,
+  CHAT_CARD_CONFIRM,
+  CHAT_CARD_OK,
+  CHAT_CARD_ERROR,
+};
+
+static const int kChatCardBandHeight = 42;  // banda de color con la palabra
+static const int kChatCardBorder = 3;        // borde del color de la tarjeta
+
+static bool cardIsDigit(char c) {
+  return c >= '0' && c <= '9';
+}
+
+// Tipo de tarjeta y texto sin la etiqueta. body puede ser nullptr.
+ChatCardKind chatCardKindForText(const String& text, String* body) {
+  static const char *const tags[] = {"[INFO]", "[ELIGE]", "[CONFIRMA]", "[OK]", "[ERROR]"};
+  static const ChatCardKind kinds[] = {
+    CHAT_CARD_INFO, CHAT_CARD_CHOOSE, CHAT_CARD_CONFIRM, CHAT_CARD_OK, CHAT_CARD_ERROR
+  };
+  String trimmed = text;
+  trimmed.trim();
+  for (int i = 0; i < 5; i++) {
+    if (trimmed.startsWith(tags[i])) {
+      if (body != nullptr) {
+        String rest = trimmed.substring(strlen(tags[i]));
+        rest.trim();
+        *body = rest;
+      }
+      return kinds[i];
+    }
+  }
+  if (body != nullptr) {
+    *body = text;
+  }
+  return CHAT_CARD_NONE;
+}
+
+// «10000 kg» -> «10.000 kg»: las cifras de kilos se leen de un vistazo. Solo las
+// que van seguidas de «kg», asi no se tocan numeros de pedido, granjas ni fechas.
+String withThousandsDots(const String& text) {
+  String out = "";
+  out.reserve(text.length() + 8);
+  size_t i = 0;
+  while (i < text.length()) {
+    const char c = text[i];
+    const bool startsNumber = cardIsDigit(c) &&
+      (i == 0 || !(cardIsDigit(text[i - 1]) || text[i - 1] == '.' || text[i - 1] == ','));
+    if (!startsNumber) {
+      out += c;
+      i++;
+      continue;
+    }
+    size_t end = i;
+    while (end < text.length() && cardIsDigit(text[end])) {
+      end++;
+    }
+    size_t after = end;
+    while (after < text.length() && text[after] == ' ') {
+      after++;
+    }
+    String unit = text.substring(after, after + 2);
+    unit.toLowerCase();
+    const String digits = text.substring(i, end);
+    if (digits.length() >= 4 && unit == "kg") {
+      const int len = digits.length();
+      for (int k = 0; k < len; k++) {
+        if (k > 0 && ((len - k) % 3) == 0) {
+          out += '.';
+        }
+        out += digits[k];
+      }
+    } else {
+      out += digits;
+    }
+    i = end;
+  }
+  return out;
+}
+
+// Texto que se ve en la burbuja (sin etiqueta y con puntos de miles en las respuestas).
+String chatDisplayText(int messageIndex, ChatCardKind* kind) {
+  const ChatMessage& message = chatHistory[messageIndex];
+  if (message.fromUser) {
+    if (kind != nullptr) {
+      *kind = CHAT_CARD_NONE;
+    }
+    return message.text;
+  }
+  String body;
+  const ChatCardKind found = chatCardKindForText(message.text, &body);
+  if (kind != nullptr) {
+    *kind = found;
+  }
+  return withThousandsDots(body);
+}
+
+uint16_t chatCardAccent(ChatCardKind kind) {
+  switch (kind) {
+    case CHAT_CARD_INFO: return uiLightBlue();
+    case CHAT_CARD_CHOOSE:
+    case CHAT_CARD_CONFIRM: return gfx->color565(255, 212, 0);  // amarillo #FFD400
+    case CHAT_CARD_OK: return uiLightGreen();
+    case CHAT_CARD_ERROR: return uiLightRed();
+    default: return uiLightReplyBubble();
+  }
+}
+
+uint16_t chatCardTint(ChatCardKind kind) {
+  switch (kind) {
+    case CHAT_CARD_INFO: return gfx->color565(224, 241, 249);
+    case CHAT_CARD_CHOOSE:
+    case CHAT_CARD_CONFIRM: return gfx->color565(255, 247, 214);
+    case CHAT_CARD_OK: return gfx->color565(227, 245, 234);
+    case CHAT_CARD_ERROR: return gfx->color565(253, 227, 227);
+    default: return uiLightReplyBubble();
+  }
+}
+
+// Letra de la banda: negra sobre amarillo, blanca sobre azul, verde y rojo.
+uint16_t chatCardBandInk(ChatCardKind kind) {
+  return (kind == CHAT_CARD_CHOOSE || kind == CHAT_CARD_CONFIRM) ? uiLightInk() : uiLightBackground();
+}
+
+String chatCardLabel(ChatCardKind kind) {
+  switch (kind) {
+    case CHAT_CARD_INFO: return "INFO";
+    case CHAT_CARD_CHOOSE: return "ELIGE";
+    case CHAT_CARD_CONFIRM: return "BORRADOR";
+    case CHAT_CARD_OK: return "HECHO";
+    case CHAT_CARD_ERROR: return "REVISA";
+    default: return "";
+  }
+}
+
 int chatMaxCharsPerLine() {
   const int characterWidth = 6 * CHAT_TEXT_SIZE;
   const int maxBubbleWidth = (gfx->width() * kChatBubbleMaxWidthPercent) / 100;
@@ -1259,13 +1408,16 @@ int chatBubbleHeightForMessage(int messageIndex) {
     return 0;
   }
 
+  ChatCardKind kind = CHAT_CARD_NONE;
+  const String text = chatDisplayText(messageIndex, &kind);
   String lines[CHAT_SPLIT_MAX_LINES];
-  const int lineCount = splitTextIntoLines(chatHistory[messageIndex].text, lines, CHAT_SPLIT_MAX_LINES, chatMaxCharsPerLine());
+  const int lineCount = splitTextIntoLines(text, lines, CHAT_SPLIT_MAX_LINES, chatMaxCharsPerLine());
   if (lineCount <= 0) {
-    return 0;
+    return kind == CHAT_CARD_NONE ? 0 : kChatCardBandHeight + kChatCardBorder;
   }
 
-  return (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y;
+  const int band = (kind == CHAT_CARD_NONE) ? 0 : kChatCardBandHeight;
+  return band + (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y;
 }
 
 int chatBubbleWidthForLines(const String lines[], int lineCount) {
@@ -1744,6 +1896,85 @@ void printChatLine(const String& line, int x, int y, bool highlightNumbers) {
   }
 }
 
+// Icono de la banda: circulo con i, ?, una marca de hecho o una X.
+void drawChatCardIcon(ChatCardKind kind, int cx, int cy, uint16_t circle, uint16_t glyph) {
+  gfx->fillCircle(cx, cy, 13, circle);
+  switch (kind) {
+    case CHAT_CARD_INFO:
+      gfx->fillRect(cx - 2, cy - 2, 5, 10, glyph);
+      gfx->fillRect(cx - 2, cy - 8, 5, 4, glyph);
+      break;
+    case CHAT_CARD_OK:
+      for (int t = -2; t <= 2; t++) {
+        gfx->drawLine(cx - 7, cy + t, cx - 2, cy + 5 + t, glyph);
+        gfx->drawLine(cx - 2, cy + 5 + t, cx + 7, cy - 5 + t, glyph);
+      }
+      break;
+    case CHAT_CARD_ERROR:
+      for (int t = -2; t <= 2; t++) {
+        gfx->drawLine(cx - 6 + t, cy - 6, cx + 6 + t, cy + 6, glyph);
+        gfx->drawLine(cx + 6 + t, cy - 6, cx - 6 + t, cy + 6, glyph);
+      }
+      break;
+    default:  // ELIGE y CONFIRMA: interrogacion
+      gfx->setFont((const GFXfont *)nullptr);
+      gfx->setTextSize(3);
+      gfx->setTextColor(glyph);
+      gfx->setCursor(cx - 8, cy - 10);
+      gfx->print("?");
+      break;
+  }
+}
+
+void drawChatCard(
+  ChatCardKind kind,
+  const String lines[],
+  int lineCount,
+  int cardX,
+  int cardY,
+  int cardWidth,
+  int cardBottom,
+  int visibleTop,
+  int visibleBottom
+) {
+  const uint16_t accent = chatCardAccent(kind);
+  const uint16_t tint = chatCardTint(kind);
+  const uint16_t bandInk = chatCardBandInk(kind);
+
+  // Fondo del color de la tarjeta (sera el borde y la banda) y encima el interior suave.
+  fillChatBubbleClipped(cardX, cardY, cardWidth, cardBottom, visibleTop, visibleBottom, 8, accent);
+  const int innerTop = cardY + kChatCardBandHeight;
+  const int innerBottom = cardBottom - kChatCardBorder;
+  const int innerVisibleTop = max(innerTop, visibleTop);
+  const int innerVisibleBottom = min(innerBottom, visibleBottom);
+  if (innerVisibleBottom > innerVisibleTop) {
+    fillChatBubbleClipped(
+      cardX + kChatCardBorder, innerTop, cardWidth - (kChatCardBorder * 2), innerBottom,
+      innerVisibleTop, innerVisibleBottom, 5, tint
+    );
+  }
+
+  // Banda: icono + palabra (INFO, ELIGE, BORRADOR, HECHO, REVISA). La cabecera y la
+  // barra de abajo se pintan despues y recortan lo que asome al hacer scroll.
+  const int bandCenterY = cardY + (kChatCardBandHeight / 2);
+  drawChatCardIcon(kind, cardX + 26, bandCenterY, bandInk, accent);
+  useUiTextStyle(bandInk, -1);
+  gfx->setTextSize(3);
+  uiNativeTextSize = 3;
+  uiNativeTextColor = bandInk;
+  gfx->setCursor(cardX + 50, bandCenterY - 11);
+  printUiText(chatCardLabel(kind));
+
+  for (int lineIndex = 0; lineIndex < lineCount; lineIndex++) {
+    const int textX = cardX + CHAT_BUBBLE_TEXT_PADDING_X;
+    const int textY = innerTop + kChatTextTop + (lineIndex * CHAT_LINE_HEIGHT);
+    const int textBottom = textY + (8 * CHAT_TEXT_SIZE);
+    if (textBottom > visibleTop && textY < visibleBottom) {
+      printChatLine(lines[lineIndex], textX, textY, true);
+    }
+  }
+}
+
 void drawChatMessages() {
   const int viewportTop = CHAT_AREA_TOP;
   const int viewportBottom = gfx->height() - CHAT_AREA_BOTTOM_MARGIN;
@@ -1751,18 +1982,24 @@ void drawChatMessages() {
   int cursorBottom = viewportBottom + chatScrollOffset;
 
   for (int index = chatHistoryCount - 1; index >= 0; index--) {
+    ChatCardKind cardKind = CHAT_CARD_NONE;
+    const String text = chatDisplayText(index, &cardKind);
     String lines[CHAT_SPLIT_MAX_LINES];
-    const int lineCount = splitTextIntoLines(chatHistory[index].text, lines, CHAT_SPLIT_MAX_LINES, maxCharsPerLine);
-    if (lineCount <= 0) {
+    const int lineCount = splitTextIntoLines(text, lines, CHAT_SPLIT_MAX_LINES, maxCharsPerLine);
+    if (lineCount <= 0 && cardKind == CHAT_CARD_NONE) {
       continue;
     }
 
-    const int bubbleWidth = chatBubbleWidthForLines(lines, lineCount);
+    const bool isCard = (cardKind != CHAT_CARD_NONE);
+    // Las tarjetas van a todo el ancho: se leen igual sea cual sea el texto.
+    const int bubbleWidth = isCard
+      ? (gfx->width() * kChatBubbleMaxWidthPercent) / 100
+      : chatBubbleWidthForLines(lines, lineCount);
     const bool fromUser = chatHistory[index].fromUser;
     const int bubbleX = fromUser
       ? gfx->width() - CHAT_BUBBLE_SIDE_MARGIN - bubbleWidth
       : CHAT_BUBBLE_SIDE_MARGIN;
-    const int bubbleHeight = (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y;
+    const int bubbleHeight = chatBubbleHeightForMessage(index);
     const int bubbleY = cursorBottom - bubbleHeight;
     const int bubbleBottom = cursorBottom;
 
@@ -1777,6 +2014,13 @@ void drawChatMessages() {
 
     const int visibleTop = max(bubbleY, viewportTop);
     const int visibleBottom = min(bubbleBottom, viewportBottom);
+
+    if (isCard) {
+      drawChatCard(cardKind, lines, lineCount, bubbleX, bubbleY, bubbleWidth, bubbleBottom,
+                   visibleTop, visibleBottom);
+      cursorBottom = bubbleY - kChatBubbleGap;
+      continue;
+    }
 
     const uint16_t bubbleColor = fromUser ? uiLightUserBubble() : uiLightReplyBubble();
     // A 2 px radius avoids the visibly stepped rings that large rounded

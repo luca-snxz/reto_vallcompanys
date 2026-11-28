@@ -2,7 +2,12 @@ import copy
 import re
 from datetime import datetime, timedelta
 
+from PedidoPienso import tarjetas  # [INFO] [ELIGE] [CONFIRMA] [OK] [ERROR] (investigación UX)
 from Recordatorios import consultas, fechas
+
+# El día de la semana va siempre escrito: «mañana» o «el 29» se confunden; «dom 29» no.
+DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 MESES = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -13,7 +18,8 @@ MESES = (
 RE_SALIR = re.compile(
     r"^(?:quiero |vamos a |me quiero )?"
     r"(?:salir|sal|salgo|terminar|termina|terminamos|acabar|adios|hasta luego|fin|"
-    r"cancelar|cancela|cancelalo|olvidalo|dejalo|nada|nada mas|ya esta|volver|atras)"
+    r"cancelar|cancela|cancelalo|olvidalo|dejalo|nada|nada mas|ya esta|volver|atras|"
+    r"sortir|surt|prou|deixa ho)"
     r"(?: por favor| del agente| de aqui| de recordatorios)*$"
 )
 RE_SI = re.compile(
@@ -21,7 +27,8 @@ RE_SI = re.compile(
     r"(?:si+|vale|ok|okay|okey|confirmo|confirmar|confirmado|correcto|adelante|"
     r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien|"
     r"ponlo|ponla|ponmelo|ponmela|por supuesto|genial|estupendo|afirmativo|"
-    r"me parece bien|esta bien|igualmente)\b"
+    r"me parece bien|esta bien|igualmente|"
+    r"d acord|endavant|vinga|perfecte|correcte|fes ho)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
 # Palabras de salir dentro de una frase más larga («no, quiero salir»).
@@ -146,6 +153,7 @@ class ReminderAgent:
         self.delete_conversation_requested = False
         self.cancelar_id = ""             # id que se quiere cancelar en este mensaje
         self.cancelar_confirmado = False  # True solo tras «sí» a «¿Cancelo el #N?»
+        self._tarjeta = None              # tarjeta del reloj para este mensaje (tarjetas.py)
         self.prefijo = ""                 # «No te he entendido.» delante del resumen (R6)
         self.repetir_tal_cual = False     # resumen restaurado: no se vuelve a avisar de duplicados
         self.mover = None                 # qué hacer en processResponse para mover uno (funcionalidad 3)
@@ -347,10 +355,11 @@ class ReminderAgent:
         # Comillas rectas: el reloj no puede dibujar « » (las muestra como "?").
         etiqueta = f'"{texto}"' if texto else "Alarma sin texto"
         pantalla = (
-            f"{etiqueta}\n{fechas.fecha_legible(instante)} a las "
+            f"{etiqueta}\n{DIAS_CORTOS[instante.weekday()]} {fechas.fecha_legible(instante)} a las "
             f"{fechas.hora_legible(instante)}, {reminder['Tono']}."
         )
-        voz_fecha = f"el {instante.day} de {MESES[instante.month - 1]} a las {fechas.hora_legible(instante)}"
+        voz_fecha = (f"el {DIAS[instante.weekday()]} {instante.day} de {MESES[instante.month - 1]} "
+                     f"a las {fechas.hora_legible(instante)}")
         voz = f"{texto}, {voz_fecha}" if texto else f"Alarma {voz_fecha}"
         return pantalla, voz
 
@@ -417,7 +426,8 @@ class ReminderAgent:
             # «No, cancela este recordatorio» con uno a medias: no crearlo y salir (regla 6),
             # no listar los ya creados para cancelar otro.
             self.set_estado("REM_EXIT")
-            self.set_message("Vale, no lo creo. Salgo de recordatorios.", "Vale, no lo creo. Hasta luego.")
+            self.set_message("Vale, no lo creo. Salgo de recordatorios.", "Vale, no lo creo. Hasta luego.",
+                             tarjetas.OK)
             return
         if RE_CANCELAR_UNO.search(texto):
             llm_estado = "REM_CANCEL"
@@ -435,7 +445,7 @@ class ReminderAgent:
         )
         if self.es_salida() or llm_quiere_salir:
             self.set_estado("REM_EXIT")
-            self.set_message("Salgo de recordatorios. Hasta luego.", "Hasta luego.")
+            self.set_message("Salgo de recordatorios. Hasta luego.", "Hasta luego.", tarjetas.OK)
             return
         if llm_estado == "REM_EXIT":
             # Se ignora la salida propuesta: también su mensaje («Hasta luego»).
@@ -482,7 +492,7 @@ class ReminderAgent:
             self.chatGPTResponse["ModelParms"]["Reminder"] = resultado["reminder"]
             self.set_estado("REM_CAPTURE")
             if reminder["Fecha"] and not resultado["reminder"]["Fecha"]:
-                self.set_message(resultado["mensaje"])  # la fecha tampoco vale: primero eso
+                self.set_message(resultado["mensaje"], tarjeta=tarjetas.ERROR)  # la fecha tampoco vale
             else:
                 self.set_message(fechas.pregunta_franja(pendiente))
             return
@@ -500,7 +510,8 @@ class ReminderAgent:
 
         if not resultado["ok"]:
             self.set_estado("REM_CAPTURE")
-            self.set_message(resultado["mensaje"])
+            # Sin datos todavía es una pregunta («¿A qué hora?»); con un dato malo, un error.
+            self.set_message(resultado["mensaje"], tarjeta=self.tarjeta_de_error(resultado["mensaje"]))
             return
 
         en_confirmacion = prev_estado == "REM_CONFIRM" and self.mismo_reminder(
@@ -937,7 +948,8 @@ class ReminderAgent:
         parms["Reminder"] = resultado["reminder"]
         if parms.get("Validado") != "Si" or not resultado["ok"]:
             self.set_estado("REM_CAPTURE")
-            self.set_message(resultado["mensaje"] or "Revisa los datos del recordatorio.")
+            self.set_message(resultado["mensaje"] or "Revisa los datos del recordatorio.",
+                             tarjeta=tarjetas.ERROR)
             return
 
         try:
@@ -949,12 +961,13 @@ class ReminderAgent:
             self.set_message(
                 "No he podido crear el recordatorio. ¿Lo intento otra vez?",
                 "No he podido crearlo. ¿Lo intento otra vez?",
+                tarjetas.ERROR,
             )
             return
 
         parms["Reminder"]["ReminderId"] = str(creado.get("reminder_id") or "")
         pantalla, voz = self.describir(resultado["instante"], parms["Reminder"])
-        self.set_message(f"Recordatorio creado.\n{pantalla}", "Recordatorio creado.")
+        self.set_message(f"Recordatorio creado.\n{pantalla}", "Recordatorio creado.", tarjetas.OK)
         if self.should_end_conversation_after_create(creado):
             self.end_conversation()
 
@@ -1004,7 +1017,7 @@ class ReminderAgent:
         except Exception as error:
             if self.logger:
                 self.logger.exception("No se pudo listar: %s", error)
-            self.set_message("No puedo consultar los recordatorios ahora.")
+            self.set_message("No puedo consultar los recordatorios ahora.", tarjeta=tarjetas.ERROR)
             return
         try:
             total = int(resultado.get("count") or 0)
@@ -1018,7 +1031,7 @@ class ReminderAgent:
             pantalla, voz = consultas.texto_lista(reminders, self.ahora())
             if total > len(reminders):
                 pantalla += f"\n(y {total - len(reminders)} más)"
-        self.set_message(pantalla + self.aviso_recordatorio_a_medias(), voz)
+        self.set_message(pantalla + self.aviso_recordatorio_a_medias(), voz, tarjetas.INFO)
 
     def handle_cancel_state(self):
         """REM_CANCEL: busca el recordatorio, pide confirmación y solo cancela tras un «sí».
@@ -1038,11 +1051,12 @@ class ReminderAgent:
         except Exception as error:
             if self.logger:
                 self.logger.exception("No se pudo listar para cancelar: %s", error)
-            self.set_message("No puedo consultar los recordatorios ahora.")
+            self.set_message("No puedo consultar los recordatorios ahora.", tarjeta=tarjetas.ERROR)
             return
         if not reminders:
             self.salir_de_cancelar()
-            self.set_message("No tienes recordatorios pendientes." + self.aviso_recordatorio_a_medias())
+            self.set_message("No tienes recordatorios pendientes." + self.aviso_recordatorio_a_medias(),
+                             tarjeta=tarjetas.INFO)
             return
 
         texto = normalizar_frase(self.userMessageText)
@@ -1054,6 +1068,7 @@ class ReminderAgent:
                 self.set_message(
                     f"No encuentro el recordatorio {reminder_id}. Pendientes:\n{lista}",
                     f"No encuentro el recordatorio {reminder_id}.",
+                    tarjetas.ERROR,
                 )
                 return
             self.proponer_cancelar(parms, elegido)
@@ -1065,7 +1080,8 @@ class ReminderAgent:
             return
         opciones = candidatos if candidatos else reminders
         lineas = "\n".join(consultas.describir_corto(r) for r in opciones[:5])
-        self.set_message(f"¿Cuál cancelo? Dime el número.\n{lineas}", "¿Cuál cancelo? Dime el número.")
+        self.set_message(f"¿Cuál cancelo? Dime el número.\n{lineas}", "¿Cuál cancelo? Dime el número.",
+                         tarjetas.ELIGE)
 
     def proponer_cancelar(self, parms, reminder):
         descripcion = consultas.describir_corto(reminder)
@@ -1074,7 +1090,7 @@ class ReminderAgent:
         hablado = consultas.etiqueta(reminder)
         if cuando:
             hablado += " " + consultas.cuando_hablado(cuando, self.ahora().date())
-        self.set_message(f"¿Cancelo el {descripcion}?", f"¿Cancelo {hablado}?")
+        self.set_message(f"¿Cancelo el {descripcion}?", f"¿Cancelo {hablado}?", tarjetas.CONFIRMA)
 
     def salir_de_cancelar(self):
         """Tras cancelar (o si no hay nada que cancelar) se vuelve a lo de antes. Si el
@@ -1095,13 +1111,14 @@ class ReminderAgent:
         if not ok:
             # Se sigue preguntando por el mismo: un «sí» lo vuelve a intentar.
             parms["PendienteCancelar"] = pendiente
-            self.set_message("No he podido cancelarlo. ¿Lo intento otra vez?")
+            self.set_message("No he podido cancelarlo. ¿Lo intento otra vez?", tarjeta=tarjetas.ERROR)
             return
         self.salir_de_cancelar()
         self.set_message(
             f"Cancelado: {pendiente.get('desc', '#' + str(pendiente['id']))}."
             + self.aviso_recordatorio_a_medias(),
             "Cancelado.",
+            tarjetas.OK,
         )
 
     # ------------------------------------------------------------------
@@ -1125,11 +1142,11 @@ class ReminderAgent:
             if self.logger:
                 self.logger.exception("No se pudo listar para mover: %s", error)
             self.set_estado("REM_WAITING_REQUEST")
-            self.set_message("No puedo consultar los recordatorios ahora.")
+            self.set_message("No puedo consultar los recordatorios ahora.", tarjeta=tarjetas.ERROR)
             return
         if not reminders:
             self.set_estado("REM_WAITING_REQUEST")
-            self.set_message("No tienes recordatorios pendientes.")
+            self.set_message("No tienes recordatorios pendientes.", tarjeta=tarjetas.INFO)
             return
         texto, rid = self.mover["texto"], self.mover.get("id")
         if rid:
@@ -1159,7 +1176,7 @@ class ReminderAgent:
         self.set_estado("REM_CAPTURE")
         lineas = "\n".join(consultas.describir_corto(r) for r in opciones)
         pregunta = f"{inicio} ¿Cuál muevo? Dime el número.".strip()
-        self.set_message(f"{pregunta}\n{lineas}", pregunta)
+        self.set_message(f"{pregunta}\n{lineas}", pregunta, tarjetas.ELIGE)
 
     @staticmethod
     def frase_destino(texto, datos):
@@ -1220,7 +1237,7 @@ class ReminderAgent:
         except ValueError:
             parms.pop("PendienteMover", None)
             self.set_estado("REM_WAITING_REQUEST")
-            self.set_message(f"No sé a qué hora está el #{datos['id']}: no lo puedo mover.")
+            self.set_message(f"No sé a qué hora está el #{datos['id']}: no lo puedo mover.", tarjeta=tarjetas.ERROR)
             return
         despues = self.destino_mover(antes, self.frase_destino(texto, datos))
         self.set_estado("REM_CAPTURE")
@@ -1256,7 +1273,7 @@ class ReminderAgent:
             # El viejo sigue intacto: un «sí» lo vuelve a intentar.
             parms["PendienteMover"] = copy.deepcopy(datos)
             self.set_estado("REM_CONFIRM", validado=True)
-            self.set_message(pantalla, voz)
+            self.set_message(pantalla, voz, tarjetas.ERROR)
 
         if nuevo <= self.ahora():  # ha pasado la hora mientras confirmaba
             parms["PendienteMover"] = {k: datos[k] for k in ("id", "texto", "scheduled_at", "tono")}
@@ -1275,7 +1292,7 @@ class ReminderAgent:
             return
         if not any(str(r.get("reminder_id")) == str(datos["id"]) for r in reminders):
             self.set_estado("REM_WAITING_REQUEST")
-            self.set_message(f"El #{datos['id']} ya no está pendiente: no muevo nada.")
+            self.set_message(f"El #{datos['id']} ya no está pendiente: no muevo nada.", tarjeta=tarjetas.ERROR)
             return
         # 1. PRIMERO se crea el nuevo. Si falla, no se cancela nada: el viejo sigue tal cual.
         try:
@@ -1302,11 +1319,11 @@ class ReminderAgent:
             self.set_message(
                 f"He creado el nuevo (#{nuevo_id}), pero no he podido cancelar el de antes "
                 f"(#{datos['id']}). Dime: cancela el recordatorio {datos['id']}.",
-                "He creado el nuevo, pero no he podido cancelar el de antes.")
+                "He creado el nuevo, pero no he podido cancelar el de antes.", tarjetas.ERROR)
             return
         self.set_message(
             f"Movido: {etiqueta}\n{fechas.fecha_legible(nuevo)} a las {fechas.hora_legible(nuevo)} (#{nuevo_id}).",
-            "Movido.")
+            "Movido.", tarjetas.OK)
         self.end_conversation()
 
     def should_end_conversation_after_create(self, created_result):
@@ -1317,19 +1334,34 @@ class ReminderAgent:
         """El reloj muestra « » como "?" (watch_ui.cpp, asciiTextForNativeFont)."""
         return (texto or "").replace("«", '"').replace("»", '"')
 
-    def set_message(self, text, voice_text=None):
-        text = self.texto_para_reloj(text)
-        voice_text = self.texto_para_reloj(voice_text) if voice_text else voice_text
+    @staticmethod
+    def tarjeta_de_error(mensaje):
+        """Si el mensaje solo pide lo que falta («¿A qué hora?»), burbuja normal. Si explica
+        un dato malo («Esa hora ya ha pasado…»), tarjeta [ERROR]."""
+        return None if (mensaje or "").strip().startswith("¿") else tarjetas.ERROR
+
+    def set_message(self, text, voice_text=None, tarjeta=None):
+        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None. Va solo en `reply`."""
+        text = tarjetas.quitar(self.texto_para_reloj(text))
+        voice_text = tarjetas.quitar(self.texto_para_reloj(voice_text)) if voice_text else voice_text
         message_text = (text or "").strip() or "Indicame que necesitas."
         message_voice = (voice_text or message_text).strip() or message_text
         self.chatGPTResponse["Message_text"] = message_text
         self.chatGPTResponse["Message_voice"] = message_voice
+        self._tarjeta = tarjeta
+
+    def tarjeta_final(self):
+        if self._tarjeta:
+            return self._tarjeta
+        # El resumen y los avisos de «ya tienes otro» esperan un sí: tarjeta de confirmar.
+        estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
+        return tarjetas.CONFIRMA if estado == "REM_CONFIRM" else None
 
     def build_result(self):
-        reply = (self.chatGPTResponse.get("Message_text") or "").strip()
-        voice_reply = (self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
+        reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
+        voice_reply = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
         return {
-            "reply": reply,
+            "reply": tarjetas.poner(reply, self.tarjeta_final()),
             "voice_reply": voice_reply,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,

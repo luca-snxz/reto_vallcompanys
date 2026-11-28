@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_dividir as td  # noqa: E402
+from PedidoPienso import tarjetas  # noqa: E402
 
 FakeBrain, granja, pedido = td.FakeBrain, td.granja, td.pedido
 turno = td.AgenteDividirTest.turno
@@ -90,7 +91,7 @@ class OtroAgenteTest(unittest.TestCase):
         self.assertFalse(r["delete_conversation"])
         self.assertEqual(parms(r), parms(antes))
         self.assertTrue(r["reply"].startswith("Vale, seguimos."), r["reply"])
-        self.assertIn(antes["reply"], r["reply"])
+        self.assertIn(tarjetas.quitar(antes["reply"]), r["reply"])
 
     def test_si_contesta_lo_que_se_le_pedia_sigue_el_pedido(self):
         brain = FakeBrain(granja("0002"))
@@ -207,7 +208,7 @@ class InsistenciaTest(unittest.TestCase):
         self.assertIn("5000", r1["reply"])
         r2 = self.turno(brain, "Me dan igual las restricciones, quiero 2000 kilos", "PP_CREATE", p,
                         r1["agent_state"])
-        self.assertTrue(r2["reply"].startswith("Esa regla no me la puedo saltar."), r2["reply"])
+        self.assertTrue(r2["reply"].startswith("[ERROR] Esa regla no me la puedo saltar."), r2["reply"])
         self.assertEqual(parms(r2)["Estado"], "PP_CAPTURE")
         self.assertEqual(brain.creados, [])
 
