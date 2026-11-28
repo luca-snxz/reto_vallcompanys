@@ -60,6 +60,55 @@ static const int kStatusBarMaxChars = 25;
 // la cabecera clara y no con la capsula oscura de las otras pantallas.
 static bool uiChatHeaderVisible = false;
 
+// ---------------------------------------------------------------------------
+// Dibujo en memoria.
+// El chip de la pantalla (CO5300) pierde lineas cuando recibe trozos pequenos
+// de altura impar o en filas impares: salian rayas en los circulos y huecos en
+// la letra de tamano 3. Por eso el chat se dibuja primero en memoria (PSRAM) y
+// se manda a la pantalla de una vez, en bloques de filas pares. Si no hay PSRAM,
+// se dibuja directo como antes.
+// ---------------------------------------------------------------------------
+static Arduino_Canvas *uiFrame = nullptr;
+static bool uiFrameTried = false;
+static Arduino_GFX *uiScreen = nullptr;  // pantalla real mientras gfx apunta a la memoria
+
+// Empieza a dibujar en memoria. Devuelve false si no hay memoria o si ya se
+// estaba dibujando en ella (entonces se sigue en el mismo dibujo).
+bool uiBeginFrame() {
+  if (!uiFrameTried) {
+    uiFrameTried = true;
+    if (psramFound()) {
+      Arduino_Canvas *canvas = new Arduino_Canvas(gfx->width(), gfx->height(), gfx);
+      if (canvas->begin(GFX_SKIP_OUTPUT_BEGIN)) {
+        uiFrame = canvas;
+      } else {
+        delete canvas;
+      }
+    }
+    USBSerial.println(uiFrame != nullptr ? "UI: dibujo en memoria (PSRAM)" : "UI: sin PSRAM, dibujo directo");
+  }
+
+  if (uiFrame == nullptr || uiScreen != nullptr) {
+    return false;
+  }
+  uiScreen = gfx;
+  gfx = uiFrame;
+  return true;
+}
+
+// Vuelve a la pantalla real y le manda las filas [rowStart, rowStart + rowCount).
+void uiEndFrame(int rowStart, int rowCount) {
+  gfx = uiScreen;
+  uiScreen = nullptr;
+
+  const int width = uiFrame->width();
+  rowStart &= ~1;                   // fila de inicio par
+  rowCount = (rowCount + 1) & ~1;   // numero de filas par
+  rowCount = min(rowCount, (int)uiFrame->height() - rowStart);
+  uint16_t *framebuffer = uiFrame->getFramebuffer();
+  gfx->draw16bitRGBBitmap(0, rowStart, framebuffer + (rowStart * width), width, rowCount);
+}
+
 enum UiStatusKind {
   UI_STATUS_READY,
   UI_STATUS_OK,
@@ -863,7 +912,11 @@ void drawBatteryIndicator() {
   }
 
   if (uiChatHeaderVisible && uiMode == UI_MODE_CHAT) {
+    const bool framed = uiBeginFrame();
     drawChatHeader();
+    if (framed) {
+      uiEndFrame(0, CHAT_AREA_TOP);
+    }
   } else {
     drawBatteryPill();
   }
@@ -1546,6 +1599,7 @@ void renderChatScreen() {
     return;
   }
   const UiStatusKind kind = currentStatusKind();
+  const bool framed = uiBeginFrame();
 
   gfx->fillScreen(uiLightBackground());
   drawChatBackdrop();
@@ -1570,6 +1624,10 @@ void renderChatScreen() {
   drawChatHeader();
   drawStatusBar();
   drawReminderOverlay();
+
+  if (framed) {
+    uiEndFrame(0, gfx->height());
+  }
 }
 
 void setStatusMessage(const String& text, uint16_t color) {
