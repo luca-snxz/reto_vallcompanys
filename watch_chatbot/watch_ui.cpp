@@ -1344,9 +1344,13 @@ int totalChatContentHeight() {
   return totalHeight;
 }
 
-void clampChatScrollOffset() {
+int maxChatScrollOffset() {
   const int visibleHeight = (gfx->height() - CHAT_AREA_BOTTOM_MARGIN) - CHAT_AREA_TOP;
-  const int maxOffset = max(0, totalChatContentHeight() - visibleHeight);
+  return max(0, totalChatContentHeight() - visibleHeight);
+}
+
+void clampChatScrollOffset() {
+  const int maxOffset = maxChatScrollOffset();
   if (chatScrollOffset < 0) {
     chatScrollOffset = 0;
   } else if (chatScrollOffset > maxOffset) {
@@ -1358,10 +1362,197 @@ void scrollChatHistoryPage() {
   scrollChatBy(CHAT_SCROLL_STEP_PX);
 }
 
+// ---------------------------------------------------------------------------
+// Scroll fluido del chat, como en WhatsApp.
+// El codigo del tactil (watch_hardware.cpp, que no se toca) llama a
+// scrollChatBy() cuando el dedo se ha movido unos 34 px. Antes eso movia el
+// chat una linea y esperaba 0,22 s. Ahora, si el dedo sigue en la pantalla,
+// el chat lo sigue pixel a pixel hasta que se suelta, y despues sigue
+// deslizandose con inercia y se va frenando poco a poco. Si se vuelve a tocar
+// mientras se desliza, se para y vuelve a seguir al dedo.
+// ---------------------------------------------------------------------------
+static bool uiDragActive = false;        // true mientras el dedo arrastra el chat
+static int uiFlushTop = 0;               // filas que se mandan a la pantalla
+static int uiFlushRows = -1;             // -1 = la pantalla entera
+
+static const uint32_t kDragPollMs = 12;          // cada cuanto se lee el dedo
+static const float kFlingFrictionMs = 325.0f;    // cuanto dura la inercia (mas = llega mas lejos)
+static const float kFlingMinSpeed = 0.04f;       // px/ms: por debajo se para
+static const float kFlingMaxSpeed = 4.0f;        // px/ms: tope para un golpe muy fuerte
+static const uint32_t kFlingStaleMs = 80;        // si el dedo estaba quieto al soltar, sin inercia
+
+// Redibuja solo la zona de los mensajes: la cabecera y la barra no cambian
+// mientras se arrastra, y asi cada fotograma tarda menos en llegar a la pantalla.
+static void renderChatScrollFrame() {
+  uiFlushTop = CHAT_AREA_TOP;
+  uiFlushRows = gfx->height() - CHAT_AREA_BOTTOM_MARGIN - CHAT_AREA_TOP;
+  renderChatScreen();
+  uiFlushTop = 0;
+  uiFlushRows = -1;
+}
+
+// Barrita gris a la derecha que dice por donde vas del historial.
+static void drawChatScrollIndicator() {
+  if (!uiDragActive && chatScrollOffset <= 0) {
+    return;
+  }
+  const int viewportTop = CHAT_AREA_TOP;
+  const int viewportBottom = gfx->height() - CHAT_AREA_BOTTOM_MARGIN;
+  const int visibleHeight = viewportBottom - viewportTop;
+  const int totalHeight = totalChatContentHeight();
+  if (totalHeight <= visibleHeight) {
+    return;
+  }
+  const int maxOffset = totalHeight - visibleHeight;
+  const int trackTop = viewportTop + 6;
+  const int trackHeight = visibleHeight - 12;
+  const int thumbHeight = max(36, (trackHeight * visibleHeight) / totalHeight);
+  const int offset = constrain(chatScrollOffset, 0, maxOffset);
+  // offset 0 = lo mas reciente, abajo del todo.
+  const int thumbY = trackTop + (trackHeight - thumbHeight) - (int)(((long)(trackHeight - thumbHeight) * offset) / maxOffset);
+  fillRoundRectSafe(gfx->width() - 8, thumbY, 5, thumbHeight, 2, gfx->color565(170, 174, 178));
+}
+
+// Sigue al dedo y luego hace la inercia. Devuelve cuanto se ha movido en total.
+static int dragChatWithFinger(int firstY) {
+  uiDragActive = true;
+  const int startOffset = chatScrollOffset;
+  const int maxOffset = maxChatScrollOffset();
+
+  int anchorOffset = chatScrollOffset;
+  int anchorY = (int)lastTouchY;   // donde empezo el gesto (lo guarda el codigo del tactil)
+  int fingerY = firstY;
+  int lastDrawnOffset = -1;
+  uint32_t frames = 0;
+  uint32_t drawMsTotal = 0;
+
+  while (true) {
+    // 1) El dedo esta en la pantalla: el chat lo sigue.
+    float velocity = 0.0f;                 // px/ms, positivo = hacia mensajes antiguos
+    int previousY = fingerY;
+    uint32_t previousMs = millis();
+    uint32_t lastMoveMs = previousMs;
+    int failedReads = 0;
+
+    while (true) {
+      const int target = constrain(anchorOffset + (fingerY - anchorY), 0, maxOffset);
+      if (target != lastDrawnOffset) {
+        chatScrollOffset = target;
+        const uint32_t drawStart = millis();
+        renderChatScrollFrame();
+        drawMsTotal += millis() - drawStart;
+        frames++;
+        lastDrawnOffset = target;
+      }
+
+      delay(kDragPollMs);
+      TouchPoint point;
+      if (!readTouchPoint(point)) {
+        if (++failedReads > 5) {
+          break;
+        }
+        continue;
+      }
+      failedReads = 0;
+      if (!point.touched) {
+        break;
+      }
+      markUserInteraction();
+
+      const uint32_t now = millis();
+      const int y = (int)point.y;
+      const uint32_t elapsed = now - previousMs;
+      if (elapsed > 0) {
+        const float instant = (float)(y - previousY) / (float)elapsed;
+        velocity = (0.6f * instant) + (0.4f * velocity);
+        if (y != previousY) {
+          lastMoveMs = now;
+        }
+        previousY = y;
+        previousMs = now;
+      }
+      fingerY = y;
+    }
+
+    // 2) Se ha soltado: inercia, frenando poco a poco.
+    if ((millis() - lastMoveMs) > kFlingStaleMs) {
+      velocity = 0.0f;
+    }
+    velocity = constrain(velocity, -kFlingMaxSpeed, kFlingMaxSpeed);
+
+    float position = (float)chatScrollOffset;
+    uint32_t lastFrameMs = millis();
+    bool touchedAgain = false;
+    while (fabsf(velocity) > kFlingMinSpeed) {
+      const uint32_t now = millis();
+      const float dt = (float)(now - lastFrameMs);
+      lastFrameMs = now;
+      position += velocity * dt;
+      velocity *= expf(-dt / kFlingFrictionMs);
+
+      if (position <= 0.0f || position >= (float)maxOffset) {
+        position = constrain(position, 0.0f, (float)maxOffset);
+        velocity = 0.0f;
+      }
+      const int target = (int)lroundf(position);
+      if (target != lastDrawnOffset) {
+        chatScrollOffset = target;
+        const uint32_t drawStart = millis();
+        renderChatScrollFrame();
+        drawMsTotal += millis() - drawStart;
+        frames++;
+        lastDrawnOffset = target;
+      } else {
+        delay(4);
+      }
+
+      // Un toque durante la inercia la para y vuelve a seguir al dedo.
+      TouchPoint point;
+      if (readTouchPoint(point) && point.touched) {
+        markUserInteraction();
+        touchedAgain = true;
+        anchorOffset = chatScrollOffset;
+        anchorY = (int)point.y;
+        fingerY = (int)point.y;
+        break;
+      }
+    }
+
+    if (!touchedAgain) {
+      break;
+    }
+  }
+
+  uiDragActive = false;
+  if (frames > 0) {
+    USBSerial.printf("Scroll: %lu fotogramas, %lu ms de media\n",
+                     (unsigned long)frames, (unsigned long)(drawMsTotal / frames));
+  }
+  return chatScrollOffset - startOffset;
+}
+
 void scrollChatBy(int delta) {
   if (chatHistoryCount <= 0) {
     setStatusMessage("No hay historial", RGB565_YELLOW);
     return;
+  }
+
+  // Si el dedo sigue en la pantalla, scroll fluido.
+  if (!uiDragActive && uiMode == UI_MODE_CHAT && !screenLocked) {
+    TouchPoint point;
+    if (readTouchPoint(point) && point.touched) {
+      const int moved = dragChatWithFinger((int)point.y);
+      if (chatScrollOffset == 0) {
+        setStatusMessage("Chat actual", RGB565_GREEN);
+      } else if (moved == 0) {
+        setStatusMessage("Fin historial", RGB565_YELLOW);
+      } else if (moved > 0) {
+        setStatusMessage("Historial anterior", RGB565_CYAN);
+      } else {
+        setStatusMessage("Historial reciente", RGB565_CYAN);
+      }
+      return;
+    }
   }
 
   const int previousOffset = chatScrollOffset;
@@ -1606,7 +1797,9 @@ void drawChatMessages() {
       const int textX = bubbleX + CHAT_BUBBLE_TEXT_PADDING_X;
       const int textY = bubbleY + kChatTextTop + (lineIndex * CHAT_LINE_HEIGHT);
       const int textBottom = textY + (8 * CHAT_TEXT_SIZE);
-      if (textY >= viewportTop && textBottom <= viewportBottom) {
+      // Las lineas a medias tambien se pintan: la cabecera y la barra de
+      // abajo se dibujan encima y las recortan, asi el scroll no da saltos.
+      if (textBottom > viewportTop && textY < viewportBottom) {
         printChatLine(lines[lineIndex], textX, textY, !fromUser);
       }
     }
@@ -1634,6 +1827,7 @@ void renderChatScreen() {
     drawWelcomePanel();
   } else {
     drawChatMessages();
+    drawChatScrollIndicator();
     if (kind == UI_STATUS_ERROR) {
       drawErrorCard();
     }
@@ -1647,7 +1841,11 @@ void renderChatScreen() {
   drawReminderOverlay();
 
   if (framed) {
-    uiEndFrame(0, gfx->height());
+    if (uiFlushRows > 0) {
+      uiEndFrame(uiFlushTop, uiFlushRows);
+    } else {
+      uiEndFrame(0, gfx->height());
+    }
   }
 }
 
