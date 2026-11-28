@@ -553,7 +553,7 @@ class PedidoPiensoAgent:
         try:
             pedido["Granja"] = self._resolver(
                 "granja", granja_texto, self._farms(), "Granja",
-                f"No encuentro la granja «{granja_texto}». ¿Cuál es?",
+                f'No encuentro la granja "{granja_texto}". ¿Cuál es?',
             )
         except _PedidoNoListo as falta:
             if not falta.pendiente:
@@ -575,7 +575,7 @@ class PedidoPiensoAgent:
             try:
                 linea["Pienso"] = self._resolver(
                     "pienso", pienso_texto, piensos, f"Lineas[{i}].Pienso",
-                    f"No encuentro el pienso «{pienso_texto}». ¿Cuál es?",
+                    f'No encuentro el pienso "{pienso_texto}". ¿Cuál es?',
                 )
             except _PedidoNoListo as falta:
                 if not falta.pendiente:
@@ -606,7 +606,7 @@ class PedidoPiensoAgent:
                 try:
                     lp["Silo"] = self._resolver(
                         "silo", silo_texto, silos, f"Lineas[{i}].LineasPienso[{j}].Silo",
-                        f"La granja no tiene el silo «{silo_texto}». ¿Cuál es?",
+                        f'La granja no tiene el silo "{silo_texto}". ¿Cuál es?',
                     )
                 except _PedidoNoListo as falta:
                     if not falta.pendiente:
