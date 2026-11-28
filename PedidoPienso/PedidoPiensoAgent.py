@@ -61,6 +61,11 @@ def _parse_kilos(valor):
         return None
     if isinstance(valor, (int, float)):
         return int(valor) if float(valor).is_integer() else None
+    # «0,5 mil» / «6.5 mil»: aquí la coma o el punto son decimales (sin «mil», «6.000» son miles).
+    decimal = re.fullmatch(r"\s*(\d+)[.,](\d+)\s*mil\s*(?:kg|kilos)?\s*", str(valor).lower())
+    if decimal:
+        kilos = float(f"{decimal.group(1)}.{decimal.group(2)}") * 1000
+        return int(round(kilos))
     texto = _normalizar(valor).replace(" kg", "").replace("kilos", "").strip()
     multiplicador = 1
     if texto.endswith(" mil"):
@@ -352,8 +357,12 @@ class PedidoPiensoAgent:
         return texto in _AFIRMATIVOS
 
     def _usuario_niega(self):
-        palabras = _normalizar(self.userMessageText).split()
-        return bool(palabras) and palabras[0] in {"no", "nop", "espera", "cambia", "corrige"}
+        # Una duda en CUALQUIER parte de la frase («vale, no, espera») frena la creación.
+        # Si se frena sin motivo, solo se vuelve a preguntar: es el lado seguro.
+        texto = _normalizar(self.userMessageText)
+        palabras = set(texto.split())
+        dudas = {"no", "nop", "espera", "esperate", "cambia", "corrige", "todavia"}
+        return bool(palabras & dudas) or any(f in texto for f in ("un momento", "un segundo", "aun no"))
 
     def _prev_parms(self):
         parms = self.prevState.get("ModelParms")
