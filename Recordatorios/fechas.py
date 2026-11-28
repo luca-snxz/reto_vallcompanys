@@ -1,0 +1,218 @@
+"""Helpers puros de fecha, hora y tono para el agente Recordatorios.
+
+No llaman a Brain ni al LLM: se pueden probar con tests unitarios.
+Todas las funciones de parseo devuelven None si el dato no es válido.
+"""
+
+import re
+import unicodedata
+from datetime import date, datetime, time
+
+VALID_TONES = ("tono1", "tono2", "tono3")
+DEFAULT_TONE = "tono1"
+
+FORMATO_FECHA = "%d-%m-%Y"          # como se guarda en Reminder["Fecha"]
+FORMATO_HORA = "%H:%M"              # como se guarda en Reminder["Hora"]
+FORMATO_BRAIN = "%Y-%m-%d %H:%M"    # scheduled_at que se envía a Brain
+
+
+def quitar_acentos(texto):
+    texto = unicodedata.normalize("NFD", str(texto or ""))
+    return "".join(c for c in texto if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def parse_fecha(valor, hoy=None):
+    """Convierte una fecha a `date`.
+
+    Acepta DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY, YYYY-MM-DD, DD-MM-YY y DD-MM (sin año:
+    este año, o el siguiente si esa fecha ya ha pasado). Comprueba que la fecha exista
+    (rechaza 31-02, 30-02, etc.).
+    """
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    hoy = hoy or date.today()
+
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", texto)
+    if m:
+        anio, mes, dia = (int(x) for x in m.groups())
+        return _crear_fecha(anio, mes, dia)
+
+    m = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2}|\d{4}))?", texto)
+    if not m:
+        return None
+    dia, mes = int(m.group(1)), int(m.group(2))
+    if m.group(3) is None:
+        fecha = _crear_fecha(hoy.year, mes, dia)
+        if fecha and fecha < hoy:
+            fecha = _crear_fecha(hoy.year + 1, mes, dia)
+        return fecha
+    anio = int(m.group(3))
+    if anio < 100:
+        anio += 2000
+    return _crear_fecha(anio, mes, dia)
+
+
+def _crear_fecha(anio, mes, dia):
+    try:
+        return date(anio, mes, dia)
+    except ValueError:
+        return None
+
+
+def es_medianoche_fin_de_dia(valor):
+    """'24:00' = las 12 de la noche al final del día indicado (00:00 del día siguiente)."""
+    return bool(re.fullmatch(r"24(?:[:.h]00(?::00)?)?h?", quitar_acentos(valor).replace(" ", "")))
+
+
+def parse_hora(valor):
+    """Convierte una hora a `time`. Acepta HH:MM, H:MM, HH.MM, HHhMM, HH:MM:SS y HH."""
+    texto = quitar_acentos(valor).replace(" ", "")
+    if not texto:
+        return None
+    m = re.fullmatch(r"(\d{1,2})(?:[:.h](\d{2})(?::(\d{2}))?)?h?", texto)
+    if not m:
+        return None
+    hora = int(m.group(1))
+    minuto = int(m.group(2) or 0)
+    if hora > 23 or minuto > 59:
+        return None
+    return time(hora, minuto)
+
+
+def normalizar_tono(valor):
+    """Devuelve tono1|tono2|tono3. Acepta 'tono 2', 'Tono2', '2'. Si no es válido: tono1."""
+    texto = quitar_acentos(valor).replace(" ", "")
+    if texto in VALID_TONES:
+        return texto
+    m = re.fullmatch(r"(?:tono)?([123])", texto)
+    if m:
+        return f"tono{m.group(1)}"
+    palabras = {"uno": "tono1", "dos": "tono2", "tres": "tono3"}
+    m = re.fullmatch(r"(?:tono)?(uno|dos|tres)", texto)
+    if m:
+        return palabras[m.group(1)]
+    return DEFAULT_TONE
+
+
+# ----------------------------------------------------------------------
+# Ambigüedad mañana/tarde («a las 2»)
+# ----------------------------------------------------------------------
+
+NUMEROS = {
+    "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+    "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+}
+_NUM = r"(\d{1,2}|" + "|".join(NUMEROS) + r")"
+RE_HORAS_DICHAS = (
+    # «a las 2», «para las 8», «sobre las dos», «a eso de las 9», «a la una»
+    re.compile(r"\b(?:a|para|sobre|hacia|de)\s+las?\s+" + _NUM + r"\b"),
+    # «mañana, las 9», «las 8 y media», «las 2 de la tarde» (sin preposición; para no
+    # confundir con «riega las 2 parcelas», detrás tiene que venir fin, y/menos, :MM o franja)
+    re.compile(r"\blas?\s+" + _NUM + r"(?=\s*(?:$|:|y |menos |en punto|de la |por la ))"),
+    # «mañana 9:00», «9h30»
+    re.compile(r"\b(\d{1,2})[:h]\d{2}\b"),
+)
+# Frases que corrigen una hora («no a las 2 sino a las 3»): no son dos recordatorios.
+RE_CORRECCION = re.compile(r"\b(?:mejor|sino|cambia|cambialo|en vez|en lugar|no)\b")
+
+# Franja dicha junto a la hora (estricta: «mañana» suelto es «el día siguiente»).
+RE_PM_ESTRICTA = re.compile(
+    r"\b(?:de la|por la|esta) (?:tarde|noche)\b|\bmediodia\b|\bp ?m\b"
+)
+RE_AM_ESTRICTA = re.compile(
+    r"\b(?:de la|por la) (?:manana|madrugada)\b|\besta manana\b|\bmadrugada\b|\ba ?m\b"
+)
+# Respuesta a «¿de la mañana o de la tarde?» (aquí «mañana» sí es la franja).
+RE_PM_RESPUESTA = re.compile(r"\b(?:tarde|noche|mediodia|p ?m)\b")
+RE_AM_RESPUESTA = re.compile(r"\b(?:manana|madrugada|temprano|a ?m)\b")
+# Mensaje que SOLO responde a la franja (no trae ninguna fecha nueva).
+RE_SOLO_FRANJA = re.compile(
+    r"^(?:(?:pues|es|son|seria|sera) )?(?:a las? \S+ )?(?:de |por )?(?:la )?"
+    r"(?:manana|tarde|noche|madrugada|mediodia|a ?m|p ?m)(?: por favor)?$"
+)
+
+
+def horas_dichas(texto):
+    """Horas (int) que el usuario dice en el texto normalizado, en orden de aparición."""
+    encontradas = {}
+    for patron in RE_HORAS_DICHAS:
+        for m in patron.finditer(texto):
+            valor = m.group(1)
+            encontradas.setdefault(m.start(1), NUMEROS[valor] if valor in NUMEROS else int(valor))
+    return [encontradas[pos] for pos in sorted(encontradas)]
+
+
+def hora_dicha(texto):
+    """Primera hora (int) que el usuario dice en el texto normalizado, o None."""
+    horas = horas_dichas(texto)
+    return horas[0] if horas else None
+
+
+def varias_horas(texto):
+    """True si el mensaje parece pedir varios recordatorios («a las 17 y a las 20»)."""
+    return len(set(horas_dichas(texto))) >= 2 and not RE_CORRECCION.search(texto)
+
+
+def es_hora_ambigua(hora):
+    """1..11 puede ser de mañana o de tarde. 0, 12 y 13..23 no son ambiguas."""
+    return hora is not None and 1 <= hora <= 11
+
+
+def franja(texto, estricta=True):
+    """'pm', 'am' o None según el texto normalizado. PM gana («mañana por la tarde»)."""
+    re_pm, re_am = (
+        (RE_PM_ESTRICTA, RE_AM_ESTRICTA) if estricta else (RE_PM_RESPUESTA, RE_AM_RESPUESTA)
+    )
+    if re_pm.search(texto):
+        return "pm"
+    if re_am.search(texto):
+        return "am"
+    return None
+
+
+def es_solo_franja(texto):
+    return bool(RE_SOLO_FRANJA.match(texto))
+
+
+def base_12h(hora_llm, hora_texto):
+    """Hora en formato 12h (0..11) para preguntar la franja.
+
+    Usa los minutos del LLM si su hora encaja con lo que dijo el usuario
+    («a las 2 y media» -> 02:30 o 14:30; «a las 2 menos cuarto» -> 01:45).
+    Si no, la hora dicha en punto.
+    """
+    t = parse_hora(hora_llm)
+    if t and t.hour % 12 in (hora_texto % 12, (hora_texto - 1) % 12):
+        return time(t.hour % 12, t.minute)
+    return time(hora_texto % 12, 0)
+
+
+def aplicar_franja(base, franja_valor):
+    """`base` en 12h (time o 'HH:MM') + 'am'/'pm' -> 'HH:MM' en 24h."""
+    t = parse_hora(base) if isinstance(base, str) else base
+    hora = t.hour % 12 + (12 if franja_valor == "pm" else 0)
+    return time(hora, t.minute).strftime(FORMATO_HORA)
+
+
+def hora_hablada(base):
+    """'2' o '2:30' para la pregunta."""
+    t = parse_hora(base) if isinstance(base, str) else base
+    hora = t.hour % 12 or 12
+    return f"{hora}" if t.minute == 0 else f"{hora}:{t.minute:02d}"
+
+
+def combinar(fecha, hora):
+    return datetime.combine(fecha, hora)
+
+
+def a_scheduled_at(instante):
+    return instante.strftime(FORMATO_BRAIN)
+
+
+def fecha_legible(instante):
+    return instante.strftime("%d/%m/%Y")
+
+
+def hora_legible(instante):
+    return instante.strftime(FORMATO_HORA)
