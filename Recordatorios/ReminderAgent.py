@@ -21,7 +21,12 @@ RE_SI = re.compile(
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
 # Palabras de salir dentro de una frase más larga («no, quiero salir»).
-RE_SALIR_PALABRA = re.compile(r"\b(?:salir|sal|salgo|terminar|termina|adios|hasta luego)\b")
+# Con estas, un «no» sí es salir («no, cancélalo», «déjalo, no quiero nada»): revisión de Luca.
+RE_SALIR_PALABRA = re.compile(
+    r"\b(?:salir|sal|salgo|terminar|termina|adios|hasta luego|"
+    r"cancela|cancelar|cancelalo|cancelala|dejalo|dejala|olvidalo|olvidala|"
+    r"no quiero (?:ningun|ninguno|nada)|no hace falta)\b"
+)
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
 RE_DUDA = re.compile(
     r"\b(?:no|espera|esperate|para|un momento|un segundo|todavia|aun no|mejor no|"
@@ -324,18 +329,31 @@ class ReminderAgent:
         PedidoPienso: mes actual; si ya ha pasado, la siguiente ocurrencia válida.
         Un número suelto («1») cuenta como día solo si el agente estaba esperando el día.
         El resumen enseña la fecha calculada y el usuario puede corregirla.
+
+        Si ya había una fecha («el 5 de enero» -> «no, el 6»), el día nuevo va en ese
+        mismo mes y año (06/01/2027). Solo si ahí no existe o ya ha pasado se usa la
+        próxima vez que llega ese día.
         """
         texto = normalizar_frase(self.userMessageText)
         original = fechas.quitar_acentos(self.userMessageText)
         prev = self.prev_parms()
-        esperando_dia = not self.prev_reminder()["Fecha"] and bool(
+        hoy = self.ahora().date()
+        fecha_previa = fechas.parse_fecha(self.prev_reminder()["Fecha"], hoy)
+        esperando_dia = fecha_previa is None and bool(
             self.prev_reminder()["Hora"] or prev.get("PendienteHora")
         )
         dia = fechas.dia_sin_mes(texto, original, permitir_numero_suelto=esperando_dia)
-        if dia:
-            fecha = fechas.proximo_dia(dia, self.ahora().date())
-            if fecha:
-                reminder["Fecha"] = fecha
+        if not dia:
+            return
+        desde = hoy
+        fecha = None
+        if fecha_previa:
+            fecha = fechas.dia_en_mes(dia, fecha_previa, hoy)
+            # Si no cabe en ese mes, la siguiente ocurrencia a partir de ese mes (no antes).
+            desde = max(hoy, fecha_previa.replace(day=1))
+        fecha = fecha or fechas.proximo_dia(dia, desde)
+        if fecha:
+            reminder["Fecha"] = fecha
 
     def validateReminder(self, reminder):
         """Valida y normaliza un recordatorio.

@@ -268,6 +268,16 @@ def dia_sin_mes(texto, texto_original="", permitir_numero_suelto=False):
     return dia if 1 <= dia <= 31 else None
 
 
+def dia_en_mes(dia, fecha_referencia, hoy=None):
+    """'DD-MM-YYYY' del día `dia` en el mismo mes y año que `fecha_referencia`,
+    o None si ese día no existe en ese mes o ya ha pasado."""
+    hoy = hoy or date.today()
+    fecha = _crear_fecha(fecha_referencia.year, fecha_referencia.month, dia)
+    if fecha and fecha >= hoy:
+        return fecha.strftime(FORMATO_FECHA)
+    return None
+
+
 def proximo_dia(dia, hoy=None):
     """'DD-MM-YYYY' de la próxima vez que llega el día `dia` (hoy incluido).
 

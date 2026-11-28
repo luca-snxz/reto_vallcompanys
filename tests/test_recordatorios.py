@@ -444,6 +444,35 @@ class TestDiaSinMes(unittest.TestCase):
                      llm(texto="regar", fecha="01-03-2027", hora="17:00"))
         self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "01-03-2027")
 
+    def test_corregir_solo_el_dia_mantiene_el_mes(self):
+        # Revisión de Luca: «el 5 de enero» -> resumen 05/01/2027 -> «no, el 6» daba 06/12/2026.
+        r1, _ = turno("recuérdame regar el 5 de enero a las 9 de la mañana",
+                      llm(texto="regar", fecha="05-01-2027", hora="09:00"))
+        self.assertEqual(r1["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "05-01-2027")
+        for frase, hora_llm, hora in (("no, el 6", "09:00", "09:00"),
+                                      ("cámbialo al día 6", "09:00", "09:00"),
+                                      ("mejor el 6 a las 18", "18:00", "18:00")):
+            r2, brain = turno(frase, llm(texto="regar", fecha="06-01-2027", hora=hora_llm),
+                              r1["agent_state"])
+            rem = r2["agent_state"]["ModelParms"]["Reminder"]
+            self.assertEqual((rem["Fecha"], rem["Hora"]), ("06-01-2027", hora), frase)
+            self.assertEqual(estado(r2), "REM_CONFIRM", frase)
+            self.assertEqual(brain.creados, [], frase)
+
+    def test_corregir_dia_que_no_existe_en_ese_mes(self):
+        # 30 de enero -> «el 31»: existe en enero, se queda en enero.
+        previo = llm("REM_CONFIRM", "regar", "30-01-2027", "17:00")
+        r, _ = turno("mejor el 31", llm(texto="regar", fecha="31-01-2027", hora="17:00"), previo)
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "31-01-2027")
+        # 5 de febrero -> «el 30»: febrero no tiene 30 -> el siguiente 30 desde febrero.
+        previo = llm("REM_CONFIRM", "regar", "05-02-2027", "17:00")
+        r, _ = turno("mejor el 30", llm(texto="regar", fecha="30-02-2027", hora="17:00"), previo)
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "30-03-2027")
+        # 29 de noviembre (este mes) -> «el 2»: el 2 de noviembre ya pasó -> 2 de diciembre.
+        previo = llm("REM_CONFIRM", "regar", "29-11-2026", "17:00")
+        r, _ = turno("mejor el 2", llm(texto="regar", fecha="02-11-2026", hora="17:00"), previo)
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "02-12-2026")
+
     def test_hoy_con_hora_pasada_avisa(self):
         # «el 28» es hoy; a las 11 ya ha pasado (son las 12): se avisa, no se inventa otro mes.
         r, _ = turno("recuérdame algo el 28 a las 11 de la mañana",
@@ -469,7 +498,10 @@ class TestNoEsSalir(unittest.TestCase):
 
     def test_no_y_salir_si_sale(self):
         previo = llm("REM_CONFIRM", "regar", "20-08-2027", "17:00")
-        for frase in ("no, quiero salir", "no, adiós", "no gracias, terminar"):
+        for frase in ("no, quiero salir", "no, adiós", "no gracias, terminar",
+                      # Revisión de Luca: en main salían y con b40fce1 dejaron de salir.
+                      "no, cancela", "no, cancélalo", "no, déjalo", "déjalo, no quiero nada",
+                      "olvídalo, no hace falta", "no quiero ningún recordatorio"):
             r, _ = turno(frase, llm("REM_EXIT", "regar", "20-08-2027", "17:00"), previo)
             self.assertEqual(estado(r), "REM_EXIT", frase)
             self.assertTrue(r["delete_conversation"], frase)
