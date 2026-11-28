@@ -407,10 +407,11 @@ void drawChatBackdrop() {
 // El firmware llama aqui para saber que valor mandar al chip de audio (ES8311).
 // Ese chip esta a 0 dB en el 75 %. Por encima amplifica en digital y satura
 // (+6 dB al 80 %, +32 dB al 100 %); por debajo, cada paso del 5 % baja 6,4 dB.
-// Aqui el 5-100 % que ve el usuario se reparte entre -27 dB y +3 dB, en pasos
-// de unos 1,6 dB: el maximo suena fuerte sin saturar y los pasos son suaves.
+// El altavoz tiene poco margen util: por debajo de -6 dB casi no se oye y por
+// encima de +6 dB satura. Aqui el 5-100 % que ve el usuario se reparte entre
+// -10 dB y +3,5 dB (probado en el reloj: el 100 % suena alto y sin saturar).
 int currentSpeakerVolume() {
-  const float minDb = -27.0f;
+  const float minDb = -10.0f;
   const float maxDb = 3.0f;
   const int userPercent = constrain(speakerVolumePercent, AUDIO_VOLUME_MIN, AUDIO_VOLUME_MAX);
   const float position = (float)(userPercent - AUDIO_VOLUME_MIN) / (float)(AUDIO_VOLUME_MAX - AUDIO_VOLUME_MIN);
