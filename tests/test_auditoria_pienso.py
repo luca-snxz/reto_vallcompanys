@@ -160,6 +160,21 @@ class ConsultaNoCambiaElPedidoTest(unittest.TestCase):
         r = turno(brain, "que silos tiene la granja 9", "PP_INFO_SILOS", [pedido("granja 9")])
         self.assertEqual(pedido_de(r)["Granja"], "0009")
 
+    def test_numero_de_silo_no_cambia_la_granja(self):
+        # Con el LLM real (28/11): el «2» llegaba como granja y enseñaba los silos de la 0002.
+        brain = BrainTodas()
+        r = turno(brain, "que silos tiene la granja 9", "PP_INFO_SILOS", [pedido("granja 9")])
+        r = turno(brain, "y cuanto cabe en el 2", "PP_INFO_SILOS", [pedido("2")], r["agent_state"])
+        self.assertIn("El silo 2 de Los Olivos admite", r["reply"])
+        self.assertNotIn("El Robledal", r["reply"])
+        self.assertEqual(pedido_de(r)["Granja"], "0009")
+
+    def test_la_otra_granja_si_cambia(self):
+        brain = BrainTodas()
+        r = turno(brain, "que silos tiene la granja 9", "PP_INFO_SILOS", [pedido("granja 9")])
+        r = turno(brain, "y la 2", "PP_INFO_SILOS", [pedido("2")], r["agent_state"])
+        self.assertIn("El Robledal", r["reply"])
+
 
 class KilosTest(unittest.TestCase):
     """Bug 3: el punto y la coma decimales ya no multiplican por 10."""

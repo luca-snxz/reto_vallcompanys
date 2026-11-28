@@ -145,6 +145,14 @@ class VozRelojTest(unittest.TestCase):
         r = resolver_granja("granja 9 y 2500", FARMS)
         self.assertEqual((r["estado"], self.candidatos(r)), ("varios", ["0009"]), r)
 
+    def test_numero_de_silo_no_es_la_granja(self):
+        # Pendiente de Héctor: «granja 9 silo 2» daba a elegir entre la 0002 y la 0009.
+        for texto in ("granja 9 silo 2", "la granja nueve silo dos", "para la granja 9 en el silo 2"):
+            with self.subTest(texto):
+                r = resolver_granja(texto, FARMS)
+                self.assertEqual((r["estado"], r["valor"]), ("ok", "0009"), r)
+        self.assertEqual(resolver_granja("en el silo 2", FARMS)["estado"], "ninguno")
+
     def test_c2_sin_otros_numeros_sigue_ok(self):
         for texto, cod in [("granja 9", "0009"), ("la granja número 2", "0002"), ("la 0002", "0002"),
                            ("granja 2 con 6.000 kilos", "0002"), ("granja 9 con seis mil kilos", "0009"),

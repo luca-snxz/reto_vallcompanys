@@ -117,7 +117,7 @@ class PrincipalesIgualQueAntesTest(unittest.TestCase):
         # Checklist 4: CC-21 (etapa 2) en 0009, que esta en la etapa 3.
         r = validar("0009", ("CC-21", [(6000, "1")]))
         self.assertFalse(r["ok"])
-        self.assertTrue(any("no esta disponible" in e for e in r["errores"]), r["errores"])
+        self.assertTrue(any("no está disponible" in e for e in r["errores"]), r["errores"])
 
     def test_principal_de_la_etapa_actual_sigue_valiendo(self):
         r = validar("0001", ("CC-21", [(5500, "1")]))

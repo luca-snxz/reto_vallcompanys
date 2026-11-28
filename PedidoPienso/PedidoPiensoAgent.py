@@ -26,6 +26,7 @@ except ModuleNotFoundError as error:
 
 # Opcionales de Héctor: fecha de entrega, mensaje de la granja y listados para consultas.
 from . import opcionales
+from . import historial  # registro local de cada mensaje y copia en Telegram (PedidoPienso/historial.py)
 
 # Tarjetas del reloj ([INFO], [ELIGE], [CONFIRMA], [OK], [ERROR]): investigación UX.
 from . import tarjetas
@@ -47,6 +48,9 @@ _PALABRAS_SALIR = {
     # Catalán (en Ponent la mitad habla catalán: investigación UX del reloj).
     "sortir", "surt", "cancella", "deixa-ho", "prou",
 }
+# Cómo transcribe Brain a veces «salir» dicho al reloj (prueba real del 29/11: «Salud.»).
+# Solo cuenta si es la frase entera: dentro de otra frase no se toca.
+_SALIR_MAL_OIDO = {"salud"}
 
 _AFIRMATIVOS = {
     "si", "vale", "ok", "okay", "confirmo", "confirma", "confirmalo", "confirmar",
@@ -240,6 +244,7 @@ class PedidoPiensoAgent:
         self._cache = {}
         self._pendiente_prev = None  # pregunta de candidatos del mensaje anterior
         self._tarjeta = None  # etiqueta de la tarjeta del reloj para este mensaje
+        self._llm_original = None  # lo que propuso el LLM, antes de corregirlo (historial)
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -280,6 +285,8 @@ class PedidoPiensoAgent:
         return previous_state
 
     def set_llm_response(self, llm_response):
+        # Copia intacta para el historial: _normalizar_respuesta cambia el dict en su sitio.
+        self._llm_original = copy.deepcopy(llm_response)
         self.chatGPTResponse = llm_response
 
     # ------------------------------------------------------------------
@@ -319,6 +326,34 @@ class PedidoPiensoAgent:
         if isinstance(valor, float) and valor.is_integer():
             valor = int(valor)
         return str(valor).strip()
+
+    # Frases que sí son una indicación para la entrega («que llamen antes», «urgente»...).
+    _PISTAS_OBSERVACION = re.compile(
+        r"\b(?:observaci\w*|nota|apunta\w*|anota\w*|anade|ponle|pon|di(?:le|les)|"
+        r"que (?:llame\w*|avise\w*|venga\w*|traiga\w*|deje\w*|entre\w*|pase\w*|llegue\w*|toque\w*)|"
+        r"llam\w* antes|avis\w* antes|urgente|importante|cuidado|entrega\w*|descarga\w*|"
+        r"puerta|camion\w*|chofer|conductor|transportista|horario|antes de las|despues de las|"
+        r"por la (?:manana|tarde))\b"
+    )
+
+    def _conservar_observaciones(self, pedido):
+        """A6: «te paso el plomo por whatsapp luego» (dicho a otra persona) acababa en
+        Observaciones. Si lo ÚNICO que cambia es Observaciones y la frase no suena a una
+        indicación para la entrega, se queda la de antes (como R6 en Recordatorios)."""
+        previo = self._pedido_prev()
+        if not previo or not isinstance(pedido, dict):
+            return
+        nuevo = self._normalizar_pedido(copy.deepcopy(pedido))
+        if nuevo["Observaciones"] == previo["Observaciones"]:
+            return
+        # ¿Trae algo más? (un campo vacío no cuenta: el LLM a veces no copia el lote o la fecha)
+        otro_cambio = any(nuevo[c] and nuevo[c] != previo[c] for c in ("Granja", "FechaPedido", "LoteGranja"))
+        if otro_cambio or (nuevo["Lineas"] and nuevo["Lineas"] != previo["Lineas"]):
+            return  # también cambia otra cosa: la frase habla del pedido
+        if self._PISTAS_OBSERVACION.search(_normalizar(self.userMessageText)):
+            return
+        self._log("Observaciones ignoradas (frase sin indicación de entrega): %r", nuevo["Observaciones"])
+        pedido["Observaciones"] = previo["Observaciones"]
 
     def _normalizar_pedido(self, pedido):
         if not isinstance(pedido, dict):
@@ -390,7 +425,10 @@ class PedidoPiensoAgent:
     def _usuario_quiere_salir(self):
         # Solo frases que son únicamente «salir» y relleno («quiero salir», «cancela el
         # pedido»). «Cancela la línea del silo 2» es una corrección: eso lo decide el LLM.
-        palabras = set(_normalizar(self.userMessageText).split())
+        texto = _normalizar(self.userMessageText)
+        if texto in _SALIR_MAL_OIDO:
+            return True
+        palabras = set(texto.split())
         relleno = {"quiero", "el", "la", "lo", "pedido", "ya", "por", "favor", "todo",
                    "mejor", "nada", "de", "del", "al", "volver", "vamos", "y", "pues", "vale"}
         return bool(palabras & _PALABRAS_SALIR) and palabras <= (_PALABRAS_SALIR | relleno)
@@ -477,9 +515,14 @@ class PedidoPiensoAgent:
         if cambio:
             texto = _normalizar(self.userMessageText)
             primera = texto.split()[0] if texto else ""
-            deja = (self._usuario_afirma() or self._menciona_salir() or self._pide_otro_agente()
-                    or (primera in {"si", "vale", "ok", "claro", "venga", "dale"}
-                        and not self._usuario_niega()))
+            # «¿Lo dejo?» -> «no hace falta» (dejarlo): se sigue. Con «déjalo» o «cancela»
+            # además, sí se deja (límite 8 del log de Eric, igual en Recordatorios).
+            resto = re.sub(r"^(?:no\s+)?no hace falta\b", "", texto).strip()
+            no_hace_falta = resto != texto and not (set(resto.split()) & _PALABRAS_SALIR)
+            deja = not no_hace_falta and (
+                self._usuario_afirma() or self._menciona_salir() or self._pide_otro_agente()
+                or (primera in {"si", "vale", "ok", "claro", "venga", "dale"}
+                    and not self._usuario_niega()))
             if deja:
                 self.accion = "otro_agente"
                 return True
@@ -640,6 +683,7 @@ class PedidoPiensoAgent:
             model_parms["Pedido"] = pedidos = [base]
 
         pedido = pedidos[0]
+        self._conservar_observaciones(pedido)
         pendiente_prev = prev.get("Pendiente") if isinstance(prev.get("Pendiente"), dict) else None
         self._pendiente_prev = pendiente_prev
 
@@ -1026,6 +1070,10 @@ class PedidoPiensoAgent:
         codigos = sorted({str(s.get("Silo")) for s in silos if s.get("Silo") not in (None, "")},
                          key=lambda c: (len(c), c))
         nombre = self._nombre_granja(granja)
+        # El LLM a veces copia «silo 3» (o «siglo 3») entero: sin esto salía
+        # «no tiene el silo "silo 3"».
+        texto = re.sub(r"^\s*(?:el\s+)?(?:silo|siglo|sitja)s?\s+", "", str(texto or ""),
+                       flags=re.IGNORECASE).strip() or texto
         if not codigos:
             return _PedidoNoListo(f'{nombre} no tiene el silo "{texto}". ¿En qué silo van?',
                                   "Ese silo no existe. ¿En cuál van?", tarjeta=tarjetas.ERROR)
@@ -1138,8 +1186,12 @@ class PedidoPiensoAgent:
         model_parms = self.chatGPTResponse["ModelParms"]
 
         if self.accion == "exit":
-            self.set_message("Pedido cancelado. No se ha pedido nada.", "Cancelado. No he pedido nada.",
-                             tarjetas.OK)
+            previo = self._pedido_prev()
+            if previo and self._tiene_datos(previo):
+                self.set_message("Pedido cancelado. No se ha pedido nada.",
+                                 "Cancelado. No he pedido nada.", tarjetas.OK)
+            else:  # no había ningún pedido empezado: «cancelado» no tiene sentido
+                self.set_message("Salgo. No se ha pedido nada.", "Vale, salgo.", tarjetas.OK)
             self.end_conversation()
             return
 
@@ -1310,6 +1362,9 @@ class PedidoPiensoAgent:
         # del pedido en curso.
         # (Copia del previo: _granja_de_consulta escribe en él y el pedido en curso no se toca.)
         fuente = pedido if pedido and pedido.get("Granja") else copy.deepcopy(previo)
+        if previo and previo.get("Granja") and self._numero_es_de_silo():
+            # «¿Y cuánto cabe en el 2?»: si el LLM pone el 2 de granja, manda la de antes.
+            fuente = copy.deepcopy(previo)
         if previo and self._tiene_datos(previo):
             # La consulta no cambia el pedido en curso: preguntar por los silos de la granja 9
             # a mitad de un pedido de la 0001 dejaba el pedido en la 0009 (auditoría, bug 2).
@@ -1361,8 +1416,15 @@ class PedidoPiensoAgent:
                 nombre = self._nombre_granja(codigo)
                 if estado == "PP_INFO_SILOS":
                     silos = self._brain("get_farm_silos", codigo).get("silos") or []
-                    self.set_message(f"Silos de {nombre}: {opcionales.listar_silos(silos)}.",
-                                     f"Te muestro los silos de {nombre}.", tarjetas.INFO)
+                    uno = self._silo_preguntado(silos)
+                    if uno:
+                        # «¿Y cuánto cabe en el 2?»: solo ese silo, que en el reloj se lee mejor.
+                        kilos = int(float(uno.get("Capacidad") or 0))
+                        self.set_message(f"El silo {uno['Silo']} de {nombre} admite {kilos} kg.",
+                                         f"En el silo {uno['Silo']} caben {kilos} kilos.", tarjetas.INFO)
+                    else:
+                        self.set_message(f"Silos de {nombre}: {opcionales.listar_silos(silos)}.",
+                                         f"Te muestro los silos de {nombre}.", tarjetas.INFO)
                 else:
                     programa = self._brain("get_farm_program", codigo).get("program") or {}
                     self.set_message(
@@ -1378,6 +1440,35 @@ class PedidoPiensoAgent:
             self.set_message("No puedo consultar los datos ahora. Prueba otra vez.",
                              "No puedo consultarlo ahora.", tarjetas.ERROR)
 
+    _NUMERO_SUELTO = r"(?:\d+|" + "|".join(sorted(set(_NUMEROS) - {"un", "una"}, key=len, reverse=True)) + r")"
+
+    def _numero_es_de_silo(self):
+        """«¿Y cuánto cabe en el 2?»: el número habla de un silo, no de otra granja.
+
+        Visto con el LLM real: tras ver los silos de la 0009, el «2» llegaba como granja y
+        enseñaba los silos de la 0002. Cuenta como silo si dice «silo» o «el/del N» y no dice
+        «granja» ni «la N» («¿y la 9?» sí cambia de granja).
+        """
+        frase = _normalizar(self.userMessageText)
+        if re.search(r"\bgranjas?\b|\bla\s+" + self._NUMERO_SUELTO + r"\b", frase):
+            return False
+        return bool(re.search(r"\b(?:silos?|siglos?|sitjas?)\b|\b(?:el|del)\s+" + self._NUMERO_SUELTO + r"\b",
+                              frase))
+
+    def _silo_preguntado(self, silos):
+        """El silo concreto por el que pregunta («cuánto cabe en el 2», «el silo 3»), o None."""
+        if not self._numero_es_de_silo():
+            return None
+        frase = _normalizar(self.userMessageText)
+        m = re.search(r"\b(?:silos?|siglos?|sitjas?|el|del)\s+(" + self._NUMERO_SUELTO + r")\b", frase)
+        if not m:
+            return None
+        numero = _NUMEROS.get(m.group(1), m.group(1))
+        for silo in silos:
+            if str(silo.get("Silo", "")).lstrip("0") == numero.lstrip("0"):
+                return silo
+        return None
+
     def _granja_de_consulta(self, pedido):
         """Código de la granja por la que pregunta (la que acaba de decir o la del pedido en curso)."""
         # Primero la frase del usuario: con el LLM real, «qué silos tiene la granja 9» a mitad
@@ -1385,6 +1476,9 @@ class PedidoPiensoAgent:
         try:
             dicha = _matching.resolver_granja(self.userMessageText, self._farms())
         except Exception:
+            dicha = None
+        # Pero un número de silo no cambia la granja que ya se sabe (ver _numero_es_de_silo).
+        if self._numero_es_de_silo() and (pedido or {}).get("Granja"):
             dicha = None
         if dicha and dicha.get("estado") == "ok" and dicha.get("valor"):
             if pedido is not None:
@@ -1436,9 +1530,31 @@ class PedidoPiensoAgent:
     def build_result(self):
         reply_text = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply_text).strip()
-        return {
+        result = {
             "reply": tarjetas.poner(reply_text, self._tarjeta) or "No tengo una respuesta valida ahora mismo.",
             "voice_reply": reply_voice or reply_text,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
+        historial.registrar(
+            self.AGENT_NAME, self.payload, result,
+            llm=self._llm_original, nombres=self._nombres_para_historial(),
+        )
+        return result
+
+    def _nombres_para_historial(self):
+        """Nombres de granjas y piensos que ya se pidieron a Brain en este mensaje (sin
+        llamadas nuevas), para que el historial de Telegram diga «Lleixa Colomé (34300)»."""
+        granjas, piensos = {}, {}
+        for clave, valor in self._cache.items():
+            if not isinstance(valor, dict):
+                continue
+            if clave[0] == "get_farms":
+                for farm in valor.get("farms") or []:
+                    if isinstance(farm, dict) and farm.get("Granja") and farm.get("Nombre"):
+                        granjas[str(farm["Granja"])] = str(farm["Nombre"])
+            elif clave[0] == "get_piensos":
+                for pienso in valor.get("piensos") or []:
+                    if isinstance(pienso, dict) and pienso.get("Pienso") and pienso.get("Descripcion"):
+                        piensos[str(pienso["Pienso"])] = str(pienso["Descripcion"])
+        return {"granjas": granjas, "piensos": piensos}

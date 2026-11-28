@@ -49,9 +49,15 @@ def instante(reminder):
     return None
 
 
+def _numero(reminder):
+    valor = str(reminder.get("reminder_id") or "").strip()
+    return int(valor) if valor.isdigit() else float("inf")
+
+
 def ordenar(reminders):
-    """Por fecha, el más próximo primero (los que no tienen fecha, al final)."""
-    return sorted(reminders, key=lambda r: instante(r) or datetime.max)
+    """Por fecha, el más próximo primero (los que no tienen fecha, al final). Dos a la misma
+    hora, por número (límite 7 del log de Eric)."""
+    return sorted(reminders, key=lambda r: (instante(r) or datetime.max, _numero(r)))
 
 
 def etiqueta(reminder):
@@ -116,6 +122,19 @@ def nombre_dia(dia, hoy):
     return f"El {semana} {dia.day}/{dia.month}", f"el {semana} {dia.day} de {MESES[dia.month - 1]}"
 
 
+def texto_rango(reminders, desde, hasta, nombre, hoy):
+    """(pantalla, voz) con los pendientes de varios días («esta semana», «el fin de semana»)."""
+    dentro = [r for r in ordenar(reminders) if instante(r) and desde <= instante(r).date() <= hasta]
+    titulo = nombre[0].upper() + nombre[1:]
+    if not dentro:
+        return f"{titulo} no tienes recordatorios.", f"{titulo} no tienes nada."
+    pantalla = f"{titulo}: {len(dentro)}\n" + "\n".join(describir_corto(r) for r in dentro)
+    proximo = f"{etiqueta(dentro[0])} {cuando_hablado(instante(dentro[0]), hoy)}"
+    if len(dentro) == 1:
+        return pantalla, f"{titulo} tienes 1: {proximo}."
+    return pantalla, f"{titulo} tienes {len(dentro)}. El primero, {proximo}."
+
+
 def texto_dia(reminders, dia, hoy):
     """(pantalla, voz) con los pendientes de un día concreto («¿qué tengo mañana?»)."""
     del_dia = [r for r in ordenar(reminders) if instante(r) and instante(r).date() == dia]
@@ -132,6 +151,22 @@ def texto_dia(reminders, dia, hoy):
     else:
         voz = f"{voz_dia.capitalize()} tienes {len(hablados)}. El primero, {hablados[0]}."
     return pantalla, voz
+
+
+def describir_cambio(datos, cuando):
+    """(pantalla, voz) de la pregunta para cambiar el tono o el texto de uno ya creado."""
+    """'¿Cambio "regar" a tono2?' / '¿Cambio "regar" por "regar el huerto"?'"""
+    pantalla = f'¿Cambio "{datos["texto"]}"' if datos.get("texto") else "¿Cambio la alarma"
+    voz = f'¿Cambio {datos["texto"]}' if datos.get("texto") else "¿Cambio la alarma"
+    if datos.get("nuevo_texto"):
+        pantalla += f' por "{datos["nuevo_texto"]}"'
+        voz += f' por {datos["nuevo_texto"]}'
+    if datos.get("nuevo_tono"):
+        union = ", con" if datos.get("nuevo_texto") else " a"
+        pantalla += f"{union} {datos['nuevo_tono']}"
+        numero = datos["nuevo_tono"].replace("tono", "")
+        voz += f", con el tono {numero}" if datos.get("nuevo_texto") else f" al tono {numero}"
+    return f"{pantalla}?\n{cuando:%d/%m/%Y} {cuando:%H:%M}", f"{voz}?"
 
 
 def describir_movimiento(texto, antes, despues, hoy):
@@ -188,6 +223,31 @@ def palabras_clave(texto_normalizado, vacias_extra=()):
     texto = fechas.quitar_horas(texto_normalizado)
     return {p for p in re.findall(r"[a-zñ]+", texto)
             if p not in _VACIAS and p not in vacias_extra and len(p) >= 3}
+
+
+_HORAS_LETRA = {"una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7,
+                "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12}
+RE_HORA_ORIGEN = re.compile(
+    r"\b(?:el|la|lo) de (?:la|las) (\d{1,2}|" + "|".join(_HORAS_LETRA) + r")"
+    r"(?::(\d{2})| y (media|cuarto))?\b"
+)
+
+
+def buscar_por_hora(reminders, texto_normalizado):
+    """«Pasa el de las 9 a las 10»: (los que suenan a las 9, la frase sin «el de las 9»).
+
+    Si la frase no dice «el de las N», devuelve (None, frase). Las 9 valen para las 9:00 y
+    las 21:00: si hay de los dos, se pregunta cuál (límite 3 del log de Eric).
+    """
+    texto = texto_normalizado or ""
+    m = RE_HORA_ORIGEN.search(texto)
+    if not m:
+        return None, texto
+    hora = _HORAS_LETRA.get(m.group(1)) or int(m.group(1))
+    minuto = int(m.group(2)) if m.group(2) else {"media": 30, "cuarto": 15}.get(m.group(3), 0)
+    encontrados = [r for r in reminders if instante(r) and instante(r).hour % 12 == hora % 12
+                   and instante(r).minute == minuto]
+    return encontrados, re.sub(r"\s+", " ", texto[:m.start()] + " " + texto[m.end():]).strip()
 
 
 def buscar_por_texto(reminders, texto_normalizado, vacias_extra=()):

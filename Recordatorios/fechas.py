@@ -614,6 +614,32 @@ def dia_consultado(texto_normalizado, hoy=None):
     return datetime.strptime(proxima, FORMATO_FECHA).date() if proxima else None
 
 
+RE_FIN_DE_SEMANA = re.compile(r"\b(?:fin de semana|finde)\b")
+RE_SEMANA_QUE_VIENE = re.compile(r"\b(?:semana que viene|proxima semana|semana proxima|siguiente semana)\b")
+RE_ESTA_SEMANA = re.compile(r"\besta semana\b")
+
+
+def rango_consultado(texto_normalizado, hoy=None):
+    """(desde, hasta, nombre) si pregunta por varios días, o None (límite 6 del log de Eric).
+
+    «esta semana»: de hoy al domingo. «el fin de semana»: el sábado y el domingo que vienen
+    (si hoy es sábado o domingo, este). «la semana que viene»: de lunes a domingo.
+    """
+    hoy = hoy or date.today()
+    texto = texto_normalizado or ""
+    if RE_FIN_DE_SEMANA.search(texto):
+        if hoy.weekday() == 6:  # domingo: solo queda hoy
+            return hoy, hoy, "el fin de semana"
+        sabado = hoy + timedelta(days=5 - hoy.weekday())
+        return sabado, sabado + timedelta(days=1), "el fin de semana"
+    if RE_SEMANA_QUE_VIENE.search(texto):
+        lunes = hoy + timedelta(days=7 - hoy.weekday())
+        return lunes, lunes + timedelta(days=6), "la semana que viene"
+    if RE_ESTA_SEMANA.search(texto):
+        return hoy, hoy + timedelta(days=6 - hoy.weekday()), "esta semana"
+    return None
+
+
 def sumar_minutos(ahora, minutos):
     """`ahora` + `minutos`, a minuto exacto y siempre en el futuro.
     (A las 15:48:30, «en 10 minutos» -> 15:58; «en 1 minuto» -> 15:49 y no 15:48.)"""

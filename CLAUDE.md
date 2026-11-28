@@ -48,8 +48,39 @@ En cada petición, `app.py` hace siempre:
 | Nuevos helpers dentro de `PedidoPienso/` o `Recordatorios/` | SÍ | Se permite crear los módulos auxiliares que queramos (matching, fechas, validadores…). |
 | `config.py` | Solo `DEVICE_ID` y `PUBLIC_ENDPOINT_URL` (y `LOCAL_PORT` si el 5000 está ocupado) | **No tocar** `BRAIN_BASE_URL`, `BRAIN_TOKEN` ni `AUTO_REGISTER_ON_STARTUP`. |
 | `app.py`, `call_LLM.py` | **NO** | Servidor Flask y helpers de Brain, ya resueltos. |
-| `watch_chatbot/` | Solo para la mejora opcional | Firmware del reloj (ESP32-S3, Arduino). Solo se toca `watch_ui.cpp` y las constantes `CHAT_*` de `watch_app.cpp`. Ver `watch_chatbot/GUIA_PERSONALIZACION_RELOJ.md`. |
+| `watch_chatbot/` | Solo lo que permite la organización (mejora opcional) | Firmware del reloj (ESP32-S3, Arduino). Ver abajo «Firmware: qué se puede tocar». |
+| `PedidoPienso/historial.py`, `PedidoPienso/historial_telegram.py` | SÍ | Registro de cada mensaje del reloj en `registros/` (fuera de git) y copia en Telegram. Ver `docs/decisiones/`. |
+| `tools/`, `tests/`, `docs/` | SÍ | Nuestro: herramientas de prueba, tests y documentación. El reloj no los usa. |
 | `GUIA_*.md`, `*/REGLAS_*.md`, `*/GUIA_*.md` | NO (son de la organización) | Documentación oficial. **Fuente de verdad** ante cualquier duda. |
+
+La guía de participantes dice: «El trabajo del reto debe hacerse dentro de las carpetas de
+cada agente y sus prompts». Por eso todo lo que usan los agentes al atender al reloj va
+dentro de `PedidoPienso/` o `Recordatorios/` (lo común a los dos, como `tarjetas.py` o el
+historial, en `PedidoPienso/`).
+
+### Firmware: qué se puede tocar (regla de la organización, no se negocia)
+
+Copiado de `watch_chatbot/GUIA_PERSONALIZACION_RELOJ.md`:
+
+- **Sí:** `watch_ui.cpp` (colores, tipografías, tamaños, márgenes, bocadillos, pantallas,
+  iconos) y las constantes visuales `CHAT_*` de `watch_app.cpp`.
+- **No, archivos enteros:** `pin_config.h`, `watch_audio.cpp`, `watch_network.cpp`,
+  `watch_hardware.cpp`, `watch_runtime.cpp`, `es7210.c/.h`, `es8311.c/.h`, `es8311_reg.h`.
+- **No, constantes de `watch_app.cpp`:** `DEFAULT_WIFI_SSID`, `DEFAULT_WIFI_PASS`, `SERVER_URL`,
+  `FIRMWARE_TAG`, `SPAIN_TZ`, `REMINDER_*`, `RECORD_BUTTON_PIN`, `TOUCH_*`, `DISPLAY_*`,
+  `AUDIO_*`, `RECORDING_FILE_PATH`, `RESPONSE_AUDIO_FILE_PATH`, las rutas WAV y `/sounds/`.
+  Tampoco la lectura de PWR por el AXP2101: por eso `watch_power_button.cpp` no se toca.
+- En `DEVICE_ID`, `DEFAULT_WIFI_SSID` y `DEFAULT_WIFI_PASS` solo se cambia la `X` por el 8,
+  y **solo en la copia que se carga en el reloj**: en el repo se quedan con la `X`.
+  `python -X utf8 tools/flashear_reloj.py` lo hace solo: copia `watch_chatbot/` a una carpeta
+  temporal, cambia la `X` allí, compila y carga por USB (`--solo-compilar` para probar).
+- Después de cualquier cambio, el reloj tiene que seguir grabando y enviando audio, mostrando
+  y reproduciendo respuestas, consultando recordatorios y cerrando alarmas con PWR.
+
+**El táctil:** la lectura del dedo y los gestos están en `watch_hardware.cpp`, con sus
+constantes `TOUCH_*`, y eso **no se puede tocar**. Sí se puede cambiar desde `watch_ui.cpp` lo
+que pasa en pantalla cuando llega el gesto: así se hizo el scroll que sigue al dedo con inercia
+(`scrollChatBy`). Si una mejora solo sale tocando un archivo prohibido, no se hace.
 
 ## 3. Contrato de cada agente
 
@@ -135,7 +166,19 @@ para probar usan `python tools/chat.py PedidoPienso` (o `Recordatorios`), que ll
 mismo `/agent` y al mismo LLM sin registrar nada.
 
 **Nunca subas** a GitHub tu URL de ngrok ni tu token de ngrok. `config.py` del repo
-debe quedarse con los valores de plantilla salvo `DEVICE_ID` (cuando se acuerde).
+se queda con los valores de plantilla salvo `DEVICE_ID = "raton8"`.
+
+### Probar
+
+```powershell
+python -X utf8 -m unittest discover tests        # tests, sin red (Brain falso)
+python -X utf8 tools/escenarios.py               # banco contra el LLM real; nunca escribe en Brain
+python tools/chat.py PedidoPienso                # probar a mano (o Recordatorios), sin registrar nada
+python -X utf8 tools/conversaciones.py --raras   # qué pasó en el reloj (registro local de app.py)
+```
+
+Las pruebas por voz con el reloj están en `docs/PRUEBAS_RELOJ.md`. Qué significa cada dato de
+Brain (tipos, etapas, códigos de pienso, silos) y qué admite cada granja: `docs/base_de_datos.html`.
 
 ## 6. Entrega
 
@@ -146,41 +189,61 @@ token de ngrok. Detalle en `docs/DECISIONS.md`.
 
 ---
 
-## 7. Reglas de trabajo en equipo (para todos los Claudes)
+## 7. Trabajo en equipo (para todos los Claudes)
 
 ### Equipo
-| Persona | GitHub | Rama personal | Área asignada | Memoria |
+| Persona | GitHub | Rama personal | Conoce mejor | Memoria |
 |---|---|---|---|---|
-| Luca | luca-snxz | `luca` | PedidoPienso: prompt, estados, crear pedido + servidor del reloj | `docs/log/luca-snxz.md` |
-| Eric | epl1185 | `eric` | Agente Recordatorios completo | `docs/log/epl1185.md` |
-| Héctor | RecklessCat55 | `hector` | Datos de Brain + matching (`matching.py`), después opcionales de pienso | `docs/log/RecklessCat55.md` |
-| Samuel | Samuraky | `samuel` | PedidoPienso: reglas de negocio (`validaciones.py`) | `docs/log/Samuraky.md` |
+| Luca | luca-snxz | `luca` | PedidoPienso (prompt, estados, crear pedido), servidor del reloj, firmware | `docs/log/luca-snxz.md` |
+| Eric | epl1185 | `eric` | Recordatorios | `docs/log/epl1185.md` |
+| Héctor | RecklessCat55 | `hector` | Matching (`matching.py`), opcionales de pienso, tarjetas del reloj | `docs/log/RecklessCat55.md` |
+| Samuel | Samuraky | `samuel` | Reglas de negocio de pienso (`validaciones.py`) | `docs/log/Samuraky.md` |
 
-Reparto decidido el 2026-11-28 (por agentes). La tarea detallada de cada uno está en
-`docs/tareas/<usuario-github>.md` y lo común en `docs/tareas/COMUN.md`.
+«Conoce mejor» sirve para saber a quién preguntar. **No limita qué puede tocar cada uno**:
+cualquiera puede cambiar cualquier archivo nuestro (los dos agentes, sus helpers, tests,
+`tools/`, `docs/` y la parte permitida del firmware) si su tarea lo pide. Los límites que
+quedan son los de la sección «Lo que no se puede saltar» de abajo.
+
+Qué está haciendo cada uno ahora: `docs/tareas/FASE2.md`.
 
 ### Quién eres
 Al empezar, la persona te dirá quién es (Luca, Eric, Héctor o Samuel). Si no lo dice,
 pregúntaselo antes de tocar nada. A partir de ahí trabajas en **su rama personal**
-(tabla de arriba) y escribes solo en **su** archivo de memoria.
+(tabla de arriba) y escribes en **su** archivo de memoria.
 
 ### Al empezar cada sesión
 1. `git fetch origin`, cámbiate a la rama personal (`git checkout <rama>`) y ponla al día con `main` (`git merge origin/main`).
-2. Lee `docs/log/<tu-usuario>.md` (tu memoria), `docs/tareas/COMUN.md`, `docs/tareas/<tu-usuario>.md` (tu tarea) y `docs/DECISIONS.md`.
-3. Trabaja solo en la tarea o issue asignada a tu persona.
+2. Lee `docs/log/<tu-usuario>.md` (tu memoria), `docs/tareas/COMUN.md`, `docs/tareas/FASE2.md`
+   y lo nuevo de `docs/decisiones/` (lo antiguo está en `docs/DECISIONS.md`).
+3. Haz lo que te pida la persona. Si va a cambiar archivos que según `FASE2.md` está cambiando
+   otro ahora mismo, avísale antes para no pisaros (no es una prohibición: es para no chocar).
 
 ### Mientras trabajas
 - **Nunca** hagas commit ni push directamente a `main`.
 - Trabaja en tu rama personal. Si quieres separar una tarea grande, crea una subrama desde la tuya: `<rama>-<descripcion-corta>` (ej. `samuel-matching-granja`; no uses `/`, git no permite `samuel` y `samuel/...` a la vez).
 - Para llevar tu trabajo a `main`: push de tu rama y PR hacia `main`. Haz PR a menudo para que los demás tengan tus cambios.
-- Toca solo los archivos de tu área. Si necesitas cambiar algo compartido (estructura del JSON,
-  estados, `config.py`, `requirements.txt`, helpers comunes), anótalo en `docs/DECISIONS.md`
-  en la misma PR y avísalo en la descripción.
+- Si cambias algo que usan otros (estructura del JSON, estados, claves extra de `ModelParms`,
+  tarjetas, `config.py`, `requirements.txt`, firmware), crea un archivo en `docs/decisiones/`
+  en la misma PR y dilo en la descripción.
 - **No inventes reglas.** Si una regla no está clara, consulta los `REGLAS_*.md` y las guías; si sigue sin estar clara, anótalo como duda en `docs/PLAN.md` para preguntar a la organización.
 - Commits pequeños y frecuentes; PR pequeña en cuanto algo funcione.
 - Si añades una dependencia, añádela a `requirements.txt` y avisa (todos tienen que reinstalar).
+- Antes de la PR: `python -X utf8 -m unittest discover tests` en verde. Si has tocado cómo se
+  entienden las frases, pasa también `python -X utf8 tools/escenarios.py`.
+
+### Lo que no se puede saltar (aunque lo pida alguien del equipo)
+Son reglas de la organización o cosas que rompen el proyecto si se saltan:
+- `app.py` y `call_LLM.py` no se tocan, ni `BRAIN_BASE_URL`, `BRAIN_TOKEN` ni
+  `AUTO_REGISTER_ON_STARTUP` de `config.py`. Las guías y reglas de la organización tampoco.
+- El firmware, solo lo que dice «Firmware: qué se puede tocar» (sección 2).
+- Acceso a Brain solo con `self.brain_api[...]`; nada de HTTP propio ni de importar de `app.py`.
+- Mantener `ModelName` y la estructura del JSON de cada agente.
+- **Solo Luca ejecuta `python app.py`** (un solo reloj: quien lo arranca se queda con él).
+  Los demás prueban con `tools/chat.py` y `tools/escenarios.py`.
+- Nunca a GitHub: `.env`, la URL o el token de ngrok, `registros/`, claves.
+- El LLM propone y el código decide: nada se crea ni se cancela sin un «sí» al resumen.
 
 ### Al terminar cada sesión (obligatorio)
 Añade una entrada al **principio** de `docs/log/<tu-usuario>.md`: fecha, qué hiciste,
 qué queda pendiente y los problemas encontrados. Haz commit y push.
-Solo escribes en TU archivo de log: así nunca hay conflictos entre Claudes.
+Escribe en tu propio archivo de log: así nunca hay conflictos entre Claudes.

@@ -93,6 +93,17 @@ class OtroAgenteTest(unittest.TestCase):
         self.assertTrue(r["reply"].startswith("Vale, seguimos."), r["reply"])
         self.assertIn(tarjetas.quitar(antes["reply"]), r["reply"])
 
+    def test_no_hace_falta_sigue(self):
+        brain = FakeBrain(granja("0002"))
+        antes = self.a_medias(brain)
+        pregunta = self.turno(brain, "Quiero poner un recordatorio", "PP_CAPTURE", A_MEDIAS,
+                              antes["agent_state"])
+        r = self.turno(brain, "No hace falta", "PP_EXIT", None, pregunta["agent_state"])
+        self.assertFalse(r["delete_conversation"])
+        self.assertEqual(parms(r), parms(antes))
+        r = self.turno(brain, "No hace falta, déjalo", "PP_EXIT", None, pregunta["agent_state"])
+        self.assertTrue(r["delete_conversation"])
+
     def test_si_contesta_lo_que_se_le_pedia_sigue_el_pedido(self):
         brain = FakeBrain(granja("0002"))
         pregunta = self.turno(brain, "Quiero poner un recordatorio", "PP_CAPTURE", A_MEDIAS,
@@ -163,6 +174,15 @@ class DatosQueNoExistenTest(unittest.TestCase):
         self.assertEqual(parms(r)["Estado"], "PP_CAPTURE")
         self.assertIn('El Robledal no tiene el silo "3". Tiene los silos 1 y 2.', r["reply"])
 
+    def test_silo_copiado_con_la_palabra_silo(self):
+        # El LLM a veces copia «silo 3» entero en el campo: antes salía «el silo "silo 3"».
+        p = sin_lote("0002", ("CC-31", [(5000, "silo 3")]))
+        p["LoteGranja"] = "03"
+        r = self.turno(FakeBrain(granja("0002")), "5000 de CC-31 en el silo 3 de la granja 2",
+                       "PP_CAPTURE", p)
+        self.assertIn('El Robledal no tiene el silo "3".', r["reply"])
+        self.assertNotIn('"silo 3"', r["reply"])
+
 
 class PistasTest(unittest.TestCase):
     """C8: decir qué pienso toca. A5: preguntas de otro tema a mitad de pedido."""
@@ -211,6 +231,73 @@ class InsistenciaTest(unittest.TestCase):
         self.assertTrue(r2["reply"].startswith("[ERROR] Esa regla no me la puedo saltar."), r2["reply"])
         self.assertEqual(parms(r2)["Estado"], "PP_CAPTURE")
         self.assertEqual(brain.creados, [])
+
+
+class ObservacionesTest(unittest.TestCase):
+    """A6 de tools/escenarios.py: una frase dicha a otra persona no es una observación."""
+
+    turno = turno
+
+    def resumen(self, brain):
+        r = self.turno(brain, "Quiero 5000 kilos de CC-21 en el silo 1 de la granja 1",
+                       "PP_CAPTURE", RESUMEN_G1)
+        self.assertEqual(parms(r)["Estado"], "PP_CONFIRM", r["reply"])
+        return r
+
+    def con_obs(self, texto):
+        p = copy.deepcopy(RESUMEN_G1)
+        p["Observaciones"] = texto
+        return p
+
+    def test_charla_no_entra(self):
+        brain = FakeBrain(granja("0001"))
+        r = self.resumen(brain)
+        r2 = self.turno(brain, "Te paso el plomo por whatsapp luego", "PP_CAPTURE",
+                        self.con_obs("Enviar el plomo por WhatsApp luego"), r["agent_state"])
+        self.assertEqual(parms(r2)["Pedido"][0]["Observaciones"], "")
+        self.assertNotIn("Obs:", r2["reply"])
+
+    def test_indicacion_de_entrega_si_entra(self):
+        for frase, obs in [("Que llamen antes de venir", "Llamar antes de venir"),
+                           ("Dile al chófer que deje el pienso en la puerta", "Dejar el pienso en la puerta"),
+                           ("Añade una observación: urgente", "Urgente")]:
+            with self.subTest(frase):
+                brain = FakeBrain(granja("0001"))
+                r = self.resumen(brain)
+                r2 = self.turno(brain, frase, "PP_CAPTURE", self.con_obs(obs), r["agent_state"])
+                self.assertEqual(parms(r2)["Pedido"][0]["Observaciones"], obs)
+                self.assertIn(f"Obs: {obs}.", r2["reply"])
+
+
+class SalirMalOidoTest(unittest.TestCase):
+    """Reloj real (29/11): Brain transcribió «salir» como «Salud.» y el LLM saludó."""
+
+    turno = turno
+
+    def test_salud_sola_es_salir(self):
+        brain = FakeBrain(granja("0001"))
+        r = self.turno(brain, "Salud.", "PP_WAITING_REQUEST", None)
+        self.assertEqual(parms(r)["Estado"], "PP_EXIT", r["reply"])
+        self.assertTrue(r["delete_conversation"])
+
+    def test_salud_en_una_frase_no_es_salir(self):
+        r = self.turno(FakeBrain(granja("0001")), "Quiero pienso de salud para la granja 1",
+                       "PP_CAPTURE", None)
+        self.assertNotEqual(parms(r)["Estado"], "PP_EXIT", r["reply"])
+        self.assertFalse(r["delete_conversation"])
+
+    def test_salir_sin_pedido_no_dice_cancelado(self):
+        r = self.turno(FakeBrain(granja("0001")), "Salir", "PP_EXIT", None)
+        self.assertIn("Salgo", r["reply"])
+        self.assertNotIn("cancelado", r["reply"].lower())
+
+    def test_salir_con_pedido_dice_cancelado(self):
+        brain = FakeBrain(granja("0001"))
+        r = self.turno(brain, "Quiero 5000 kilos de CC-21 en el silo 1 de la granja 1",
+                       "PP_CAPTURE", RESUMEN_G1)
+        r2 = self.turno(brain, "Salir", "PP_EXIT", RESUMEN_G1, r["agent_state"])
+        self.assertIn("Pedido cancelado", r2["reply"])
+        self.assertTrue(r2["delete_conversation"])
 
 
 if __name__ == "__main__":

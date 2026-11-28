@@ -173,7 +173,7 @@ class TestProgramaEngorde(unittest.TestCase):
     def test_pienso_etapa_anterior_rechazado(self):
         errores = validar_programa_engorde(pedido(("CC-21", [("6000", "1")])), self.rows(), PIENSOS_ENGORDE)
         self.assertEqual(len(errores), 1)
-        self.assertIn("no esta disponible", errores[0])
+        self.assertIn("no está disponible", errores[0])
 
     def test_pienso_fuera_del_programa_rechazado(self):
         self.assertEqual(len(validar_programa_engorde(pedido(("XX-99", [("6000", "1")])), self.rows(), PIENSOS_ENGORDE)), 1)
@@ -189,7 +189,7 @@ class TestProgramaEngorde(unittest.TestCase):
 
     def test_guia_supera_maximo(self):
         errores = validar_programa_engorde(pedido(("CC-31", [("5000", "1")])), self.rows(real_etapa3=33000), PIENSOS_ENGORDE)
-        self.assertEqual(errores, ["Etapa 3: solo quedan 2000 kg hasta el maximo."])
+        self.assertEqual(errores, ["Etapa 3: solo quedan 2000 kg hasta el máximo."])
 
     def test_maximo_suma_varias_lineas_de_la_etapa(self):
         p = pedido(("CC-31", [("1500", "1"), ("1500", "2")]))
@@ -309,7 +309,7 @@ class TestValidarPedido(unittest.TestCase):
     def test_checklist_1_granja_no_vigente(self):
         r = validar_pedido(pedido(("CC-31", [("6000", "1")])), self.brain(farm=dict(self.FARM_ENGORDE, Vigente=False)))
         self.assertFalse(r["ok"])
-        self.assertIn("no esta vigente", r["errores"][0])
+        self.assertIn("no está vigente", r["errores"][0])
 
     def test_granja_inexistente(self):
         r = validar_pedido(pedido(("CC-31", [("6000", "1")])), brain_falso(farm=None))
@@ -349,7 +349,7 @@ class TestValidarPedido(unittest.TestCase):
     def test_checklist_5_menos_de_5000(self):
         r = validar_pedido(pedido(("CC-31", [("4000", "1")])), self.brain())
         self.assertFalse(r["ok"])
-        self.assertTrue(any("minimo" in e for e in r["errores"]))
+        self.assertTrue(any("mínimo" in e for e in r["errores"]))
 
     def test_pienso_de_madres_en_granja_engorde(self):
         piensos = PIENSOS_ENGORDE + [{"Pienso": "M-01", "Descripcion": "", "Principal": True, "Medicado": False, "Etapa": None}]
@@ -401,7 +401,7 @@ class TestLimitesConDatosReales(unittest.TestCase):
         self.assertEqual(validar_programa_engorde(pedido(("CC-31", [("30800", "1")])), rows, piensos), [])
         self.assertEqual(
             validar_programa_engorde(pedido(("CC-31", [("30801", "1")])), rows, piensos),
-            ["Etapa 3: solo quedan 30800 kg hasta el maximo."],
+            ["Etapa 3: solo quedan 30800 kg hasta el máximo."],
         )
 
 
