@@ -268,22 +268,23 @@ def dia_sin_mes(texto, texto_original="", permitir_numero_suelto=False):
     return dia if 1 <= dia <= 31 else None
 
 
-def fecha_con_mes(dia, mes, hoy=None):
-    """'DD-MM-YYYY' con el año de `hoy`, o el siguiente si esa fecha ya ha pasado.
-    Si el día no existe en ese mes (31 de abril) devuelve igualmente el texto, para que
-    la validación diga «no existe»."""
+def proximo_dia(dia, hoy=None):
+    """'DD-MM-YYYY' de la próxima vez que llega el día `dia` (hoy incluido).
+
+    Mismo criterio que la organización usa en PedidoPienso (REGLAS_RETO_PEDIDO_PIENSO.md):
+    «día 25» = mes y año actuales; si ya ha pasado, la siguiente ocurrencia válida.
+    Se salta los meses en los que ese día no existe («el 31» en noviembre -> 31 de diciembre).
+    """
     hoy = hoy or date.today()
-    fecha = _crear_fecha(hoy.year, mes, dia)
-    if fecha:
-        ya_paso = fecha < hoy
-    else:  # día inexistente: decide el año por el mes
-        ya_paso = mes < hoy.month
-    anio = hoy.year + 1 if ya_paso else hoy.year
-    return f"{dia:02d}-{mes:02d}-{anio}"
-
-
-def existe_fecha(texto_fecha):
-    return parse_fecha(texto_fecha) is not None
+    anio, mes = hoy.year, hoy.month
+    for _ in range(13):
+        fecha = _crear_fecha(anio, mes, dia)
+        if fecha and fecha >= hoy:
+            return fecha.strftime(FORMATO_FECHA)
+        mes += 1
+        if mes > 12:
+            anio, mes = anio + 1, 1
+    return None
 
 
 def combinar(fecha, hora):

@@ -211,30 +211,21 @@ class ReminderAgent:
             self.set_estado(llm_estado)
             return
 
+        # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
+        self.resolver_dia_sin_mes(reminder)
+
         # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
-        # «para el 1»: ¿de qué mes? Tampoco se deja decidir al LLM.
-        pendiente_hora = self.resolver_franja(reminder)
-        pendiente_dia = self.resolver_mes(reminder)
-        if pendiente_hora or pendiente_dia:
-            parms = self.chatGPTResponse["ModelParms"]
-            if pendiente_hora:
-                parms["PendienteHora"] = pendiente_hora
-                reminder["Hora"] = ""
-            if pendiente_dia:
-                parms["PendienteDia"] = pendiente_dia
-                reminder["Fecha"] = ""
+        pendiente = self.resolver_franja(reminder)
+        if pendiente:
+            self.chatGPTResponse["ModelParms"]["PendienteHora"] = pendiente
+            reminder["Hora"] = ""
             resultado = self.validateReminder(reminder)
-            parms["Reminder"] = resultado["reminder"]
+            self.chatGPTResponse["ModelParms"]["Reminder"] = resultado["reminder"]
             self.set_estado("REM_CAPTURE")
             if reminder["Fecha"] and not resultado["reminder"]["Fecha"]:
                 self.set_message(resultado["mensaje"])  # la fecha tampoco vale: primero eso
-            elif pendiente_dia and getattr(self, "dia_inexistente", None):
-                dia, mes = self.dia_inexistente
-                self.set_message(f"El día {dia} no existe en {MESES[mes - 1]}. ¿De qué mes?")
-            elif pendiente_dia:
-                self.set_message(f"¿El día {pendiente_dia} de qué mes?")
             else:
-                hora = fechas.hora_hablada(pendiente_hora)
+                hora = fechas.hora_hablada(pendiente)
                 self.set_message(f"¿A las {hora} de la mañana o de la tarde?")
             return
 
@@ -313,48 +304,25 @@ class ReminderAgent:
             reminder["Fecha"] = self.prev_reminder()["Fecha"]
         return None
 
-    def resolver_mes(self, reminder):
-        """Corrige `reminder["Fecha"]` cuando el usuario dice un día sin mes.
-        Devuelve el día pendiente (int) si hay que preguntar el mes, o None.
+    def resolver_dia_sin_mes(self, reminder):
+        """«para el 1», «el día 5»: el código pone la próxima vez que llega ese día.
 
-        - Dice «para el 1» / «el día 5» sin mes -> se pregunta (aunque el LLM ponga un mes).
-        - Un número suelto («1») cuenta como día si se estaba esperando el día.
-        - Había un día pendiente y dice el mes («de diciembre») -> se compone la fecha
-          (este año, o el siguiente si ya ha pasado).
-        - Había día pendiente y da una fecha completa o relativa («mañana») -> se usa esa.
+        No se deja al LLM (podría elegir otro mes). Criterio de la organización en
+        PedidoPienso: mes actual; si ya ha pasado, la siguiente ocurrencia válida.
+        Un número suelto («1») cuenta como día solo si el agente estaba esperando el día.
+        El resumen enseña la fecha calculada y el usuario puede corregirla.
         """
         texto = normalizar_frase(self.userMessageText)
         original = fechas.quitar_acentos(self.userMessageText)
         prev = self.prev_parms()
-        hoy = self.ahora().date()
-        try:
-            pendiente = int(prev.get("PendienteDia") or 0)
-        except (TypeError, ValueError):
-            pendiente = 0
-
-        esperando_dia = not self.prev_reminder()["Fecha"] and (
-            pendiente or self.prev_reminder()["Hora"] or prev.get("PendienteHora")
+        esperando_dia = not self.prev_reminder()["Fecha"] and bool(
+            self.prev_reminder()["Hora"] or prev.get("PendienteHora")
         )
-        dia = fechas.dia_sin_mes(texto, original, permitir_numero_suelto=bool(esperando_dia))
+        dia = fechas.dia_sin_mes(texto, original, permitir_numero_suelto=esperando_dia)
         if dia:
-            return dia
-        if not pendiente:
-            return None
-
-        mes = fechas.mes_dicho(fechas.RE_FRANJA_FRASE.sub(" ", texto), hoy)
-        tiene_dia_propio = re.search(r"\b\d{1,2}\b|\bprimero\b", fechas.quitar_horas(texto))
-        if mes and not tiene_dia_propio:
-            fecha = fechas.fecha_con_mes(pendiente, mes, hoy)
-            if not fechas.existe_fecha(fecha):
-                # «el 31» + «de abril»: se avisa y se sigue esperando el mes para ese día.
-                self.dia_inexistente = (pendiente, mes)
-                return pendiente
-            reminder["Fecha"] = fecha
-            return None
-        if mes or fechas.RE_DIA_RELATIVO.search(fechas.RE_FRANJA_FRASE.sub(" ", texto)) \
-                or fechas.RE_FECHA_NUMERICA.search(original):
-            return None  # fecha completa o relativa: la del LLM
-        return pendiente
+            fecha = fechas.proximo_dia(dia, self.ahora().date())
+            if fecha:
+                reminder["Fecha"] = fecha
 
     def validateReminder(self, reminder):
         """Valida y normaliza un recordatorio.
