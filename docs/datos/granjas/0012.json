@@ -1,0 +1,105 @@
+{
+  "farm": {
+    "Granja": "0012",
+    "Localidad": "TERUEL",
+    "Nombre": "Valle Verde",
+    "TipoGranja": "ENGORDE",
+    "Vigente": false
+  },
+  "lotes": {
+    "count": 3,
+    "device_id": "raton8",
+    "granja": "0012",
+    "lots": [
+      {
+        "Cantidad": 1220,
+        "Estado": false,
+        "FechaEntrada": "2025-01-31T00:00:00",
+        "Granja": "0012",
+        "Lote": "01"
+      },
+      {
+        "Cantidad": 1260,
+        "Estado": false,
+        "FechaEntrada": "2025-09-08T00:00:00",
+        "Granja": "0012",
+        "Lote": "02"
+      },
+      {
+        "Cantidad": 1310,
+        "Estado": false,
+        "FechaEntrada": "2026-04-09T00:00:00",
+        "Granja": "0012",
+        "Lote": "03"
+      }
+    ]
+  },
+  "silos": {
+    "count": 1,
+    "device_id": "raton8",
+    "granja": "0012",
+    "silos": [
+      {
+        "Capacidad": 14000,
+        "Granja": "0012",
+        "Silo": "1"
+      }
+    ]
+  },
+  "programa": {
+    "device_id": "raton8",
+    "granja": "0012",
+    "program": {
+      "farm": {
+        "Granja": "0012",
+        "Localidad": "TERUEL",
+        "Nombre": "Valle Verde",
+        "TipoGranja": "ENGORDE",
+        "Vigente": false
+      },
+      "program_type": "ENGORDE",
+      "rows": [
+        {
+          "Descripcion": "Crecimiento medicado",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "1",
+          "Granja": "0012",
+          "Pienso": "CL-02",
+          "Prevista": 5300.0,
+          "Real": 2100.0
+        },
+        {
+          "Descripcion": "Prestarter engorde",
+          "Desvio": 25.0,
+          "DesvioInf": 25.0,
+          "Etapa": "2",
+          "Granja": "0012",
+          "Pienso": "CC-21",
+          "Prevista": 12000.0,
+          "Real": 0.0
+        },
+        {
+          "Descripcion": "Crecimiento engorde",
+          "Desvio": 40.0,
+          "DesvioInf": 25.0,
+          "Etapa": "3",
+          "Granja": "0012",
+          "Pienso": "CC-31",
+          "Prevista": 22500.0,
+          "Real": 0.0
+        },
+        {
+          "Descripcion": "Acabado engorde",
+          "Desvio": 50.0,
+          "DesvioInf": 25.0,
+          "Etapa": "4",
+          "Granja": "0012",
+          "Pienso": "CC-41",
+          "Prevista": 33500.0,
+          "Real": 0.0
+        }
+      ]
+    }
+  }
+}
