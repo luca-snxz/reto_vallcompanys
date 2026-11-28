@@ -48,6 +48,9 @@ _PALABRAS_SALIR = {
     # Catalán (en Ponent la mitad habla catalán: investigación UX del reloj).
     "sortir", "surt", "cancella", "deixa-ho", "prou",
 }
+# Cómo transcribe Brain a veces «salir» dicho al reloj (prueba real del 29/11: «Salud.»).
+# Solo cuenta si es la frase entera: dentro de otra frase no se toca.
+_SALIR_MAL_OIDO = {"salud"}
 
 _AFIRMATIVOS = {
     "si", "vale", "ok", "okay", "confirmo", "confirma", "confirmalo", "confirmar",
@@ -422,7 +425,10 @@ class PedidoPiensoAgent:
     def _usuario_quiere_salir(self):
         # Solo frases que son únicamente «salir» y relleno («quiero salir», «cancela el
         # pedido»). «Cancela la línea del silo 2» es una corrección: eso lo decide el LLM.
-        palabras = set(_normalizar(self.userMessageText).split())
+        texto = _normalizar(self.userMessageText)
+        if texto in _SALIR_MAL_OIDO:
+            return True
+        palabras = set(texto.split())
         relleno = {"quiero", "el", "la", "lo", "pedido", "ya", "por", "favor", "todo",
                    "mejor", "nada", "de", "del", "al", "volver", "vamos", "y", "pues", "vale"}
         return bool(palabras & _PALABRAS_SALIR) and palabras <= (_PALABRAS_SALIR | relleno)
@@ -1180,8 +1186,12 @@ class PedidoPiensoAgent:
         model_parms = self.chatGPTResponse["ModelParms"]
 
         if self.accion == "exit":
-            self.set_message("Pedido cancelado. No se ha pedido nada.", "Cancelado. No he pedido nada.",
-                             tarjetas.OK)
+            previo = self._pedido_prev()
+            if previo and self._tiene_datos(previo):
+                self.set_message("Pedido cancelado. No se ha pedido nada.",
+                                 "Cancelado. No he pedido nada.", tarjetas.OK)
+            else:  # no había ningún pedido empezado: «cancelado» no tiene sentido
+                self.set_message("Salgo. No se ha pedido nada.", "Vale, salgo.", tarjetas.OK)
             self.end_conversation()
             return
 

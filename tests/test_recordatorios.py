@@ -240,6 +240,12 @@ class TestAgente(unittest.TestCase):
             self.assertTrue(r["delete_conversation"], frase)
             self.assertEqual(brain.creados, [])
 
+    def test_salud_sola_es_salir(self):
+        # Reloj real (29/11): Brain transcribió «salir» como «Salud.».
+        r, brain = turno("Salud.", llm("REM_WAITING_REQUEST", msg="Hola, ¿qué recordatorio?"))
+        self.assertEqual(estado(r), "REM_EXIT")
+        self.assertTrue(r["delete_conversation"])
+
     def test_saludo_queda_en_espera(self):
         r, _ = turno("hola", llm("REM_WAITING_REQUEST", msg="Hola, ¿qué recordatorio?"))
         self.assertEqual(estado(r), "REM_WAITING_REQUEST")

@@ -20,7 +20,8 @@ RE_SALIR = re.compile(
     r"^(?:quiero |vamos a |me quiero )?"
     r"(?:salir|sal|salgo|terminar|termina|terminamos|acabar|adios|hasta luego|fin|"
     r"cancelar|cancela|cancelalo|olvidalo|dejalo|nada|nada mas|ya esta|volver|atras|"
-    r"sortir|surt|prou|deixa ho)"
+    r"sortir|surt|prou|deixa ho|"
+    r"salud)"  # «salir» mal transcrito por Brain (prueba real del 29/11); solo como frase entera
     r"(?: por favor| del agente| de aqui| de recordatorios)*$"
 )
 RE_SI = re.compile(
