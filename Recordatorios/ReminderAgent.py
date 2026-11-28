@@ -97,6 +97,12 @@ _VERBOS_MOVER = (
     r"aplaza|aplazalo|aplazala|adelanta|adelantalo|adelantala"
 )
 RE_MOVER = re.compile(r"\b(?:" + _VERBOS_MOVER + r")\b")
+# «Avísame cuando pasa el del gas mañana a las 10» lleva «pasa» y «el del», pero pide CREAR
+# uno (fallo 1 del log de Eric). Con estos verbos no es mover, salvo que diga el número.
+RE_PIDE_CREAR = re.compile(
+    r"\b(?:recuerda(?:me|melo)|avisa(?:me|melo)|despiertame|apunta(?:me|melo)|anota(?:me|melo)"
+    r"|ponme|creame)\b"
+)
 # Cuál: «el de regar», «la de las 9», «el 14», «el recordatorio 14», «#14».
 RE_REF_CONCRETA = re.compile(
     r"\b(?:el|la|lo) del?\b"
@@ -610,6 +616,8 @@ class ReminderAgent:
             return False, None
         m = RE_MOVER_ID.search(texto)
         rid = consultas.id_en_texto(texto) or (m.group(1) if m else None)
+        if not rid and RE_PIDE_CREAR.search(texto):
+            return False, None
         pendiente_cancelar = self.prev_parms().get("PendienteCancelar")
         if not rid and isinstance(pendiente_cancelar, dict) and pendiente_cancelar.get("id"):
             return True, str(pendiente_cancelar["id"])  # «¿Cancelo el #12?» -> «no, pásalo a las 10»

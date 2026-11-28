@@ -163,6 +163,15 @@ class DatosQueNoExistenTest(unittest.TestCase):
         self.assertEqual(parms(r)["Estado"], "PP_CAPTURE")
         self.assertIn('El Robledal no tiene el silo "3". Tiene los silos 1 y 2.', r["reply"])
 
+    def test_silo_copiado_con_la_palabra_silo(self):
+        # El LLM a veces copia «silo 3» entero en el campo: antes salía «el silo "silo 3"».
+        p = sin_lote("0002", ("CC-31", [(5000, "silo 3")]))
+        p["LoteGranja"] = "03"
+        r = self.turno(FakeBrain(granja("0002")), "5000 de CC-31 en el silo 3 de la granja 2",
+                       "PP_CAPTURE", p)
+        self.assertIn('El Robledal no tiene el silo "3".', r["reply"])
+        self.assertNotIn('"silo 3"', r["reply"])
+
 
 class PistasTest(unittest.TestCase):
     """C8: decir qué pienso toca. A5: preguntas de otro tema a mitad de pedido."""

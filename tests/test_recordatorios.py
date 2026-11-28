@@ -1524,5 +1524,32 @@ class TestConsultarPorDia(unittest.TestCase):
         self.assertEqual(brain.creados, [])
 
 
+class TestMoverNoEsCrear(unittest.TestCase):
+    """Fallo 1 del log de Eric: «avísame cuando pasa el del gas…» lleva «pasa» y «el del»,
+    pero pide crear un recordatorio, no mover otro."""
+
+    def test_avisame_cuando_pasa_el_del_gas_crea(self):
+        r, brain = turno("avísame cuando pasa el del gas mañana a las 10",
+                         llm("REM_CAPTURE", "cuando pasa el del gas", "29-11-2026", "10:00"),
+                         None, BrainConOrden(pendientes=[REGAR, VACUNAR]))
+        self.assertIsNone(r["agent_state"]["ModelParms"].get("PendienteMover"))
+        # «a las 10» sin franja: pregunta mañana o tarde (antes: «¿Cuál muevo?»).
+        self.assertEqual(r["reply"], "¿A las 10 de la mañana o de la tarde?")
+        self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Texto"], "cuando pasa el del gas")
+
+    def test_recuerdame_que_pasa_el_de_la_luz_crea(self):
+        r, brain = turno("recuérdame que mañana a las 10 pasa el de la luz",
+                         llm("REM_CAPTURE", "pasa el de la luz", "29-11-2026", "10:00"),
+                         None, BrainConOrden(pendientes=[REGAR, VACUNAR]))
+        self.assertIsNone(r["agent_state"]["ModelParms"].get("PendienteMover"))
+        self.assertEqual(r["agent_state"]["ModelParms"].get("PendienteHora"), "10:00")
+
+    def test_con_numero_sigue_siendo_mover(self):
+        r, brain = turno("pasa el 14 a las 6 de la tarde y avísame",
+                         llm("REM_CAPTURE", "", hora="18:00"),
+                         None, BrainConOrden(pendientes=[REGAR, VACUNAR]))
+        self.assertEqual(r["agent_state"]["ModelParms"]["PendienteMover"]["id"], "14")
+
+
 if __name__ == "__main__":
     unittest.main()
