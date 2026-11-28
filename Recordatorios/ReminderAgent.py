@@ -753,10 +753,11 @@ class ReminderAgent:
                 self.set_estado("REM_CAPTURE" if a_medias else "REM_WAITING_REQUEST")
                 self.set_message("Vale, no cancelo nada." + a_medias)
                 return True
-            if self.es_afirmacion() or (
-                llm_estado == "REM_CANCEL" and self.cancelar_id == str(pendiente["id"])
-                and not RE_CANCELAR_UNO.search(texto)
-            ):
+            # Solo un «sí» del usuario cancela («nada se cancela sin un sí», CLAUDE.md). Antes
+            # también valía que el LLM dijera REM_CANCEL con ese mismo id, y «¿a qué hora era
+            # ese?» cancelaba el #12 (revisión de código). Sin «sí», el flujo normal vuelve a
+            # preguntar «¿Cancelo el #12?».
+            if self.es_afirmacion():
                 parms["Reminder"] = self.prev_reminder()
                 parms["PendienteCancelar"] = pendiente
                 self.set_estado("REM_CANCEL", validado=True)
