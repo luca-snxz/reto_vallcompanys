@@ -1,0 +1,100 @@
+"""Reglas de negocio de PedidoPienso.
+
+Las funciones de este modulo son puras: reciben datos ya descargados de Brain
+y no hacen llamadas. Asi se pueden probar sin red.
+
+Los mensajes van sin tildes porque la fuente del reloj solo tiene ASCII.
+"""
+
+import math
+
+KILOS_MIN_PEDIDO = 5000
+KILOS_MAX_PEDIDO = 27000
+
+
+def a_kilos(valor):
+    """Convierte un valor de kilos a int. Devuelve None si no es un entero valido."""
+    if isinstance(valor, bool):
+        return None
+    try:
+        numero = float(str(valor).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(numero) or not numero.is_integer():
+        return None
+    return int(numero)
+
+
+def normalizar_silo(silo):
+    """'02', 2 y ' 2 ' son el mismo silo: '2'."""
+    texto = str(silo if silo is not None else "").strip()
+    return str(int(texto)) if texto.isdigit() else texto
+
+
+def iterar_lineas(pedido):
+    """Aplana Lineas -> LineasPienso en tuplas (pienso, silo, kilos_original)."""
+    for linea in pedido.get("Lineas") or []:
+        pienso = str(linea.get("Pienso") or "").strip()
+        for reparto in linea.get("LineasPienso") or []:
+            yield pienso, normalizar_silo(reparto.get("Silo")), reparto.get("Kilos")
+
+
+def validar_kilos(pedido):
+    """Regla 8: cada linea > 0 y total entre 5000 y 27000 kg (incluidos)."""
+    errores = []
+    total = 0
+    lineas = list(iterar_lineas(pedido))
+    if not lineas:
+        return ["El pedido no tiene lineas."]
+    for pienso, silo, kilos_original in lineas:
+        kilos = a_kilos(kilos_original)
+        if kilos is None or kilos <= 0:
+            errores.append(f"Kilos no validos para {pienso} en silo {silo}.")
+        else:
+            total += kilos
+    if errores:
+        return errores
+    if total < KILOS_MIN_PEDIDO:
+        errores.append(f"Total {total} kg. El minimo es {KILOS_MIN_PEDIDO} kg.")
+    elif total > KILOS_MAX_PEDIDO:
+        errores.append(f"Total {total} kg. El maximo es {KILOS_MAX_PEDIDO} kg.")
+    return errores
+
+
+def kilos_por_silo(pedido):
+    """Suma los kilos de todas las lineas que van a cada silo."""
+    totales = {}
+    for _, silo, kilos_original in iterar_lineas(pedido):
+        totales[silo] = totales.get(silo, 0) + (a_kilos(kilos_original) or 0)
+    return totales
+
+
+def validar_silos(pedido, silos):
+    """Regla 5: cada silo es de la granja y la suma por silo no supera su capacidad.
+
+    `silos` es get_farm_silos(granja)["silos"].
+    """
+    capacidades = {normalizar_silo(s.get("Silo")): s.get("Capacidad") for s in silos or []}
+    errores = []
+    for silo, kilos in kilos_por_silo(pedido).items():
+        if silo not in capacidades:
+            errores.append(f"El silo {silo} no es de esta granja.")
+        elif capacidades[silo] is not None and kilos > capacidades[silo]:
+            errores.append(
+                f"Silo {silo}: {kilos} kg superan su capacidad de {capacidades[silo]} kg."
+            )
+    return errores
+
+
+def etapa_actual(rows):
+    """ENGORDE: la etapa mas alta con Real > 0; si todas son 0, la etapa 1."""
+    con_consumo = [int(r["Etapa"]) for r in rows if (r.get("Real") or 0) > 0]
+    return max(con_consumo) if con_consumo else 1
+
+
+def limites_etapa(row):
+    """ENGORDE: (minimo para pasar de etapa, maximo permitido en la etapa)."""
+    prevista = row.get("Prevista") or 0
+    minimo = prevista * (1 - (row.get("DesvioInf") or 0) / 100)
+    maximo = prevista * (1 + (row.get("Desvio") or 0) / 100)
+    return minimo, maximo
