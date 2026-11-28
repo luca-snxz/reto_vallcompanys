@@ -3,23 +3,33 @@
 Las funciones de este modulo son puras: reciben datos ya descargados de Brain
 y no hacen llamadas. Asi se pueden probar sin red.
 
-Los mensajes van sin tildes porque la fuente del reloj solo tiene ASCII.
+Los mensajes no usan comillas « » porque el reloj las muestra como "?".
 """
 
 import copy
 import math
+import re
 
 KILOS_MIN_PEDIDO = 5000
 KILOS_MAX_PEDIDO = 27000
 ERROR_BRAIN = "No puedo consultar los datos ahora. Prueba otra vez."
+_CON_PUNTO_DE_MILES = re.compile(r"\d{1,3}(\.\d{3})+(,\d+)?")
 
 
 def a_kilos(valor):
-    """Convierte un valor de kilos a int. Devuelve None si no es un entero valido."""
+    """Convierte un valor de kilos a int. Devuelve None si no es un entero valido.
+
+    En texto, el punto es separador de miles ("6.000" -> 6000) y la coma, decimal.
+    """
     if isinstance(valor, bool):
         return None
+    texto = str(valor).strip()
+    if isinstance(valor, str):
+        texto = texto.replace(" ", "")
+        if _CON_PUNTO_DE_MILES.fullmatch(texto):
+            texto = texto.replace(".", "")
     try:
-        numero = float(str(valor).strip().replace(",", "."))
+        numero = float(texto.replace(",", "."))
     except (TypeError, ValueError):
         return None
     if not math.isfinite(numero) or not numero.is_integer():
@@ -238,8 +248,9 @@ def validar_pedido(pedido, brain_api):
         return resultado
     try:
         farm = brain_api["get_farm"](granja)["farm"]
-    except Exception:
-        errores.append(f"La granja {granja} no existe.")
+    except Exception as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        errores.append(f"La granja {granja} no existe." if status == 404 else ERROR_BRAIN)
         return resultado
     if not farm or not farm.get("Vigente"):
         errores.append(f"La granja {granja} no esta vigente.")
