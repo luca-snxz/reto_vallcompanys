@@ -27,6 +27,9 @@ except ModuleNotFoundError as error:
 # Opcionales de Héctor: fecha de entrega, mensaje de la granja y listados para consultas.
 from . import opcionales
 
+# Tarjetas del reloj ([INFO], [ELIGE], [CONFIRMA], [OK], [ERROR]): investigación UX.
+from . import tarjetas
+
 
 # ---------------------------------------------------------------------------
 # Utilidades de texto
@@ -41,6 +44,8 @@ _NUMEROS = {
 _PALABRAS_SALIR = {
     "salir", "sal", "salgo", "cancelar", "cancela", "cancelalo", "terminar", "termina",
     "terminamos", "adios", "dejalo", "olvidalo", "fuera", "menu", "acabar", "acaba",
+    # Catalán (en Ponent la mitad habla catalán: investigación UX del reloj).
+    "sortir", "surt", "cancella", "deixa-ho", "prou",
 }
 
 _AFIRMATIVOS = {
@@ -48,6 +53,8 @@ _AFIRMATIVOS = {
     "adelante", "correcto", "perfecto", "claro", "hazlo", "venga", "dale", "exacto",
     "de acuerdo", "si confirmo", "si por favor", "si vale", "vale si", "si adelante",
     "si correcto", "si confirmalo", "esta bien", "si esta bien", "todo bien", "si claro",
+    # Catalán: «d'acord», «endavant», «vinga», «perfecte», «fes-ho».
+    "d acord", "dacord", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "si d acord",
 }
 
 
@@ -186,11 +193,14 @@ _validar_pedido = _validar_pedido_real or _stub_validar_pedido
 class _PedidoNoListo(Exception):
     """El pedido no se puede validar todavía: falta un dato o hay que preguntar algo."""
 
-    def __init__(self, texto, voz=None, pendiente=None):
+    def __init__(self, texto, voz=None, pendiente=None, tarjeta=None):
         super().__init__(texto)
         self.texto = texto
         self.voz = voz or texto
         self.pendiente = pendiente
+        # Con candidatos el reloj enseña la tarjeta [ELIGE]; si no, la que se diga.
+        hay_opciones = bool(pendiente and pendiente.get("candidatos"))
+        self.tarjeta = tarjeta or (tarjetas.ELIGE if hay_opciones else None)
 
 
 class PedidoPiensoAgent:
@@ -229,6 +239,7 @@ class PedidoPiensoAgent:
         self.accion = None  # "exit" | "info" | "create" | None, lo decide validateResponse
         self._cache = {}
         self._pendiente_prev = None  # pregunta de candidatos del mensaje anterior
+        self._tarjeta = None  # etiqueta de la tarjeta del reloj para este mensaje
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -413,6 +424,16 @@ class PedidoPiensoAgent:
             texto,
         ))
 
+    def _pide_resumen(self):
+        """«¿Qué llevo?», «repíteme el pedido», «què porto?»: vuelve a enseñar el resumen."""
+        texto = _normalizar(self.userMessageText)
+        return bool(re.fullmatch(
+            r"(?:y )?(?:que (?:llevo|llevamos|tengo|has apuntado|porto|portem)"
+            r"|repite(?:me)?(?: el)?(?: pedido| resumen)?|repitelo|como va(?: el pedido)?"
+            r"|(?:dime|ensename) el (?:pedido|resumen))",
+            texto,
+        ))
+
     _DEL_PEDIDO = {
         "granja", "granjas", "pienso", "piensos", "piensas", "silo", "silos", "siglo", "lote",
         "lotes", "kilo", "kilos", "kg", "quilos", "pedido", "pedidos", "etapa", "etapas",
@@ -560,6 +581,10 @@ class PedidoPiensoAgent:
         # Consultas informativas: no tocan el pedido.
         if estado_llm not in self.INFO_STATES and self._pide_piensos():
             estado_llm = model_parms["Estado"] = "PP_INFO_PIENSOS"
+        # «¿Qué llevo?»: repite el resumen sin cambiar nada (chat borrado, una alarma que
+        # interrumpe, un despiste). Investigación UX del reloj.
+        if estado_llm not in self.INFO_STATES and self._pide_resumen():
+            estado_llm = model_parms["Estado"] = "PP_INFO_PEDIDO"
         if estado_llm in self.INFO_STATES:
             self.accion = "info"
             return
@@ -591,6 +616,7 @@ class PedidoPiensoAgent:
                 self.set_message(
                     "Cada pedido es de una sola granja. ¿Para cuál lo hacemos?",
                     "Solo una granja por pedido. ¿Cuál?",
+                    tarjetas.ERROR,
                 )
                 return
             # Se juntan en el que tiene la granja (antes era siempre el primero y, si ese no
@@ -626,9 +652,9 @@ class PedidoPiensoAgent:
                 model_parms["Pendiente"] = falta.pendiente
             if self._pregunta_fuera_de_tema(pedido):
                 self.set_message(f"Eso no lo sé, solo llevo pedidos de pienso. {falta.texto}",
-                                 f"Solo llevo pedidos de pienso. {falta.voz}")
+                                 f"Solo llevo pedidos de pienso. {falta.voz}", falta.tarjeta)
                 return
-            self.set_message(falta.texto, falta.voz)
+            self.set_message(falta.texto, falta.voz, falta.tarjeta)
             return
         except Exception:
             if self.logger:
@@ -638,6 +664,7 @@ class PedidoPiensoAgent:
             self.set_message(
                 "No puedo consultar los datos ahora. Repítemelo en un momento.",
                 "No puedo consultar los datos. Repítelo.",
+                tarjetas.ERROR,
             )
             return
         model_parms["Pedido"] = [pedido]
@@ -667,7 +694,7 @@ class PedidoPiensoAgent:
         model_parms["Estado"] = "PP_CONFIRM"
         model_parms["Validado"] = "Si"
         texto, voz = self._resumen(pedido_ok)
-        self.set_message(texto, voz)
+        self.set_message(texto, voz, tarjetas.CONFIRMA)
 
     def _pasar_a_crear(self, pedido, model_parms):
         """Revalida el pedido confirmado justo antes de crearlo."""
@@ -700,6 +727,7 @@ class PedidoPiensoAgent:
             self.set_message(
                 "No he podido comprobar el pedido. Repítemelo en un momento.",
                 "No he podido comprobarlo. Repítelo.",
+                tarjetas.ERROR,
             )
             return None
 
@@ -707,10 +735,11 @@ class PedidoPiensoAgent:
         model_parms["Pedido"] = [normalizado]
         if resultado.get("pregunta"):
             model_parms["Estado"] = "PP_CAPTURE"
-            candidatos = [{"valor": str(l), "texto": f"Lote {l}"} for l in resultado.get("lotes_candidatos") or []]
-            model_parms["Pendiente"] = {"campo": "LoteGranja", "candidatos": candidatos,
-                                        "granja": normalizado.get("Granja", "")}
-            self.set_message(resultado["pregunta"], resultado["pregunta"])
+            lotes = [str(l) for l in resultado.get("lotes_candidatos") or []]
+            granja = normalizado.get("Granja", "")
+            texto, voz, candidatos = self._pregunta_lotes(granja, lotes, resultado["pregunta"])
+            model_parms["Pendiente"] = {"campo": "LoteGranja", "candidatos": candidatos, "granja": granja}
+            self.set_message(texto, voz, tarjetas.ELIGE)
             return None
         if not resultado.get("ok"):
             model_parms["Estado"] = "PP_CAPTURE"
@@ -723,7 +752,7 @@ class PedidoPiensoAgent:
             if anterior.endswith(texto):
                 texto = "Esa regla no me la puedo saltar. " + texto
                 voz = "No puedo saltarme esa regla. " + voz
-            self.set_message(texto, voz)
+            self.set_message(texto, voz, tarjetas.ERROR)
             return None
         return normalizado
 
@@ -744,6 +773,38 @@ class PedidoPiensoAgent:
         if info.get("etapa") is None or not info.get("pienso"):
             return ""
         return f" Ahora toca {info['pienso']} (etapa {info['etapa']})."
+
+    _MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+              "septiembre", "octubre", "noviembre", "diciembre")
+
+    def _pregunta_lotes(self, granja, lotes, pregunta):
+        """«¿Qué lote? 02 (entró 12/09/2025) o 03 (entró 18/06/2026)».
+
+        El granjero no recuerda los códigos de lote, pero sí cuándo entraron los animales
+        (investigación UX del reloj). Se deja el código: «el 03» o «el segundo» siguen
+        valiendo, y el LLM puede traducir «el de junio» con el texto del candidato.
+        Si no hay fechas, la pregunta de siempre.
+        """
+        try:
+            datos = self._brain("get_farm_lots", granja).get("lots") or []
+        except Exception:
+            datos = []
+        fechas = {}
+        for lote in datos:
+            entrada = str(lote.get("FechaEntrada") or "")[:10]
+            try:
+                fechas[str(lote.get("Lote"))] = datetime.strptime(entrada, "%Y-%m-%d").date()
+            except ValueError:
+                continue
+        if not lotes or any(l not in fechas for l in lotes):
+            candidatos = [{"valor": l, "texto": f"Lote {l}"} for l in lotes]
+            return pregunta, pregunta, candidatos
+        candidatos = [{"valor": l, "texto": f"Lote {l} (entró {fechas[l]:%d/%m/%Y})"} for l in lotes]
+        opciones = [f"{l} (entró {fechas[l]:%d/%m/%Y})" for l in lotes]
+        texto = f"¿Qué lote? {' o '.join(opciones)}"
+        voz = "¿Qué lote: " + " o ".join(
+            f"el {l}, de {self._MESES[fechas[l].month - 1]}" for l in lotes) + "?"
+        return texto, voz, candidatos
 
     def _aplicar_eleccion_lote(self, pedido, pendiente):
         """Si el usuario dijo «el 3» o «la segunda», lo traducimos a uno de los lotes ofrecidos."""
@@ -825,7 +886,7 @@ class PedidoPiensoAgent:
                 f"¿Qué {tipo}? Hay varias opciones.",
                 pendiente={"campo": campo, "candidatos": candidatos},
             )
-        raise _PedidoNoListo(pregunta_ninguno, pregunta_ninguno)
+        raise _PedidoNoListo(pregunta_ninguno, pregunta_ninguno, tarjeta=tarjetas.ERROR)
 
     def _preparar_pedido(self, pedido):
         """Pasa los textos dichos por el usuario a códigos oficiales y comprueba que no falte nada.
@@ -866,6 +927,7 @@ class PedidoPiensoAgent:
             raise _PedidoNoListo(
                 f"La granja {codigo} no está vigente. ¿Para qué granja es el pedido?",
                 "Esa granja no está vigente. ¿Cuál es?",
+                tarjeta=tarjetas.ERROR,
             )
 
         if not pedido["Lineas"]:
@@ -873,6 +935,7 @@ class PedidoPiensoAgent:
             raise _PedidoNoListo(
                 f"{self._mensaje_granja(pedido['Granja'])} ¿Qué pienso quieres?",
                 "¿Qué pienso quieres?",
+                tarjeta=tarjetas.INFO,  # «qué toca»: etapa, pienso y pendiente
             )
 
         piensos = self._brain("get_piensos").get("piensos") or []
@@ -919,6 +982,7 @@ class PedidoPiensoAgent:
                     lp["Kilos"] = ""
                     raise _PedidoNoListo(
                         "Los kilos tienen que ser más de cero. ¿Cuántos?", "¿Cuántos kilos?",
+                        tarjeta=tarjetas.ERROR,
                     )
                 lp["Kilos"] = str(kilos)
                 if not lp["Silo"]:
@@ -946,6 +1010,7 @@ class PedidoPiensoAgent:
                 f'No encuentro la granja "{texto}". ¿Cuál es? Dime su número o su nombre.',
                 "No encuentro esa granja. ¿Cuál es?",
                 pendiente=nuevo,
+                tarjeta=tarjetas.ERROR,
             )
         vigentes = [f for f in self._farms() if f.get("Vigente") is not False]
         lista = ", ".join(f"{f.get('Granja')} {f.get('Nombre')}" for f in vigentes)
@@ -953,6 +1018,7 @@ class PedidoPiensoAgent:
             f'Tampoco encuentro "{texto}". Tus granjas son: {lista}. Dime el número.',
             "No la encuentro. Te enseño tus granjas. Dime el número.",
             pendiente=nuevo,
+            tarjeta=tarjetas.ELIGE,
         )
 
     def _silo_no_encontrado(self, granja, texto, silos):
@@ -962,11 +1028,12 @@ class PedidoPiensoAgent:
         nombre = self._nombre_granja(granja)
         if not codigos:
             return _PedidoNoListo(f'{nombre} no tiene el silo "{texto}". ¿En qué silo van?',
-                                  "Ese silo no existe. ¿En cuál van?")
+                                  "Ese silo no existe. ¿En cuál van?", tarjeta=tarjetas.ERROR)
         tiene = f"el silo {codigos[0]}" if len(codigos) == 1 else f"los silos {self._lista(codigos)}"
         return _PedidoNoListo(
             f'{nombre} no tiene el silo "{texto}". Tiene {tiene}. ¿En cuál van?',
             f"Ese silo no existe. Tiene {tiene}.",
+            tarjeta=tarjetas.ERROR,
         )
 
     def _fecha_entrega(self, fecha_texto):
@@ -981,11 +1048,13 @@ class PedidoPiensoAgent:
         try:
             pedida = datetime.strptime(fecha_texto, "%Y%m%d").date()
         except ValueError:
-            raise _PedidoNoListo("No entiendo la fecha de entrega. ¿Qué día?", "¿Qué día de entrega?")
+            raise _PedidoNoListo("No entiendo la fecha de entrega. ¿Qué día?", "¿Qué día de entrega?",
+                                 tarjeta=tarjetas.ERROR)
         if pedida < opcionales.ahora_espana().date():
             pedida = opcionales.fecha_desde_dia(pedida.day)
             if pedida is None:
-                raise _PedidoNoListo("Esa fecha ya ha pasado. ¿Qué día quieres la entrega?", "¿Qué día de entrega?")
+                raise _PedidoNoListo("Esa fecha ya ha pasado. ¿Qué día quieres la entrega?",
+                                     "¿Qué día de entrega?", tarjeta=tarjetas.ERROR)
         return opcionales.formato_fecha(opcionales.ajustar_fecha(pedida))
 
     def _farm(self, codigo):
@@ -1069,7 +1138,8 @@ class PedidoPiensoAgent:
         model_parms = self.chatGPTResponse["ModelParms"]
 
         if self.accion == "exit":
-            self.set_message("Pedido cancelado. Hasta luego.", "Hasta luego.")
+            self.set_message("Pedido cancelado. No se ha pedido nada.", "Cancelado. No he pedido nada.",
+                             tarjetas.OK)
             self.end_conversation()
             return
 
@@ -1096,7 +1166,8 @@ class PedidoPiensoAgent:
         if model_parms.get("Estado") != "PP_CREATE" or model_parms.get("Validado") != "Si" or not pedido:
             # No debería pasar: validateResponse solo pone accion=create con todo validado.
             model_parms["Estado"] = "PP_CAPTURE"
-            self.set_message("Falta revisar el pedido. ¿Lo repasamos?", "Falta revisar el pedido.")
+            self.set_message("Falta revisar el pedido. ¿Lo repasamos?", "Falta revisar el pedido.",
+                             tarjetas.ERROR)
             return
 
         trozos = self._trozos(pedido)
@@ -1114,8 +1185,9 @@ class PedidoPiensoAgent:
                 self.logger.exception("[PedidoPienso] No se pudo crear el pedido")
             model_parms["Estado"] = "PP_CONFIRM"
             self.set_message(
-                "No he podido crear el pedido. ¿Lo intento otra vez?",
+                "No he podido crear el pedido. No lo des por hecho. ¿Lo intento otra vez?",
                 "No he podido crearlo. ¿Lo intento otra vez?",
+                tarjetas.ERROR,
             )
             return
 
@@ -1126,6 +1198,7 @@ class PedidoPiensoAgent:
         self.set_message(
             f"Pedido {pedido_id} creado. {kilos_txt}".strip(),
             f"Pedido {pedido_id} creado.",
+            tarjetas.OK,
         )
         if self.should_end_conversation_after_create(resultado):
             self.end_conversation()
@@ -1204,10 +1277,12 @@ class PedidoPiensoAgent:
                     hecho = (f"Creado el pedido {ids[0]}." if len(ids) == 1
                              else f"Creados los pedidos {self._lista(ids)}.")
                     self.set_message(f"{hecho} El {numero} ha fallado. ¿Lo intento otra vez?",
-                                     f"El pedido {numero} ha fallado. ¿Lo intento otra vez?")
+                                     f"El pedido {numero} ha fallado. ¿Lo intento otra vez?",
+                                     tarjetas.ERROR)
                 else:
-                    self.set_message("No he podido crear el pedido. ¿Lo intento otra vez?",
-                                     "No he podido crearlo. ¿Lo intento otra vez?")
+                    self.set_message("No he podido crear el pedido. No lo des por hecho. "
+                                     "¿Lo intento otra vez?",
+                                     "No he podido crearlo. ¿Lo intento otra vez?", tarjetas.ERROR)
                 return
             self._log("Pedido %s de %s creado: %s", numero, len(trozos), resultado.get("pedido"))
             creados.append({"Clave": clave, "PedidoId": pedido_id})
@@ -1216,7 +1291,7 @@ class PedidoPiensoAgent:
 
         total = sum(self._total_kilos(t) for t in trozos)
         self.set_message(f"Creados {len(ids)} pedidos: {self._lista(ids)}. Total {total} kg.",
-                         f"Creados {len(ids)} pedidos.")
+                         f"Creados {len(ids)} pedidos.", tarjetas.OK)
         self.end_conversation()
 
     @staticmethod
@@ -1252,14 +1327,15 @@ class PedidoPiensoAgent:
                     farm = self._farm(codigo) or {"Granja": codigo, "Nombre": codigo}
                     programa = self._brain("get_farm_program", codigo).get("program") or {}
                     self.set_message(opcionales.piensos_de_granja(farm, programa, piensos),
-                                     f"Te muestro los piensos de {self._nombre_granja(codigo)}.")
+                                     f"Te muestro los piensos de {self._nombre_granja(codigo)}.",
+                                     tarjetas.INFO)
                 else:
                     self.set_message(f"Piensos: {opcionales.listar_piensos(piensos)}.",
-                                     "Te muestro los piensos en pantalla.")
+                                     "Te muestro los piensos en pantalla.", tarjetas.INFO)
             elif estado == "PP_INFO_FARMS":
                 granjas = self._brain("get_farms", True).get("farms") or []
                 self.set_message(f"Granjas: {opcionales.listar_granjas(granjas)}.",
-                                 "Te muestro las granjas en pantalla.")
+                                 "Te muestro las granjas en pantalla.", tarjetas.INFO)
             elif estado == "PP_INFO_PEDIDO":
                 validado = self._prev_parms().get("PedidoValidado")
                 if isinstance(validado, dict) and self._texto(self._prev_parms().get("Estado")) == "PP_CONFIRM":
@@ -1269,7 +1345,11 @@ class PedidoPiensoAgent:
                     model_parms["Estado"] = "PP_CONFIRM"
                     model_parms["Validado"] = "Si"
                     texto, voz = self._resumen(validado)
-                    self.set_message(texto, voz)
+                    self.set_message(texto, voz, tarjetas.CONFIRMA)
+                elif previo and previo.get("Granja"):
+                    nombre = self._nombre_granja(previo["Granja"])
+                    self.set_message(f"Llevas un pedido para {nombre}, aún sin completar. ¿Qué falta?",
+                                     f"Llevas un pedido para {nombre}. Sigue.", tarjetas.INFO)
                 else:
                     self.set_message("Aún no hay un pedido completo. ¿Para qué granja es?",
                                      "Aún no hay pedido. ¿Para qué granja?")
@@ -1282,20 +1362,21 @@ class PedidoPiensoAgent:
                 if estado == "PP_INFO_SILOS":
                     silos = self._brain("get_farm_silos", codigo).get("silos") or []
                     self.set_message(f"Silos de {nombre}: {opcionales.listar_silos(silos)}.",
-                                     f"Te muestro los silos de {nombre}.")
+                                     f"Te muestro los silos de {nombre}.", tarjetas.INFO)
                 else:
                     programa = self._brain("get_farm_program", codigo).get("program") or {}
                     self.set_message(
                         f"{self._mensaje_granja(codigo)} {opcionales.listar_programa(programa)}.",
                         f"Te muestro el programa de {nombre}.",
+                        tarjetas.INFO,
                     )
         except _PedidoNoListo as falta:
-            self.set_message(falta.texto, falta.voz)
+            self.set_message(falta.texto, falta.voz, falta.tarjeta)
         except Exception:
             if self.logger:
                 self.logger.exception("[PedidoPienso] Error en la consulta %s", estado)
             self.set_message("No puedo consultar los datos ahora. Prueba otra vez.",
-                             "No puedo consultarlo ahora.")
+                             "No puedo consultarlo ahora.", tarjetas.ERROR)
 
     def _granja_de_consulta(self, pedido):
         """Código de la granja por la que pregunta (la que acaba de decir o la del pedido en curso)."""
@@ -1343,15 +1424,20 @@ class PedidoPiensoAgent:
         # vuelve al selector de agentes.
         return True
 
-    def set_message(self, message_text, message_voice=None):
-        self.chatGPTResponse["Message_text"] = message_text
-        self.chatGPTResponse["Message_voice"] = message_voice or message_text
+    def set_message(self, message_text, message_voice=None, tarjeta=None):
+        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None (burbuja normal).
+
+        La etiqueta no se guarda en el estado: se pone solo en `reply` (build_result).
+        """
+        self.chatGPTResponse["Message_text"] = tarjetas.quitar(message_text)
+        self.chatGPTResponse["Message_voice"] = tarjetas.quitar(message_voice or message_text)
+        self._tarjeta = tarjeta
 
     def build_result(self):
-        reply_text = (self.chatGPTResponse.get("Message_text") or "").strip()
-        reply_voice = (self.chatGPTResponse.get("Message_voice") or reply_text).strip()
+        reply_text = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
+        reply_voice = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply_text).strip()
         return {
-            "reply": reply_text or "No tengo una respuesta valida ahora mismo.",
+            "reply": tarjetas.poner(reply_text, self._tarjeta) or "No tengo una respuesta valida ahora mismo.",
             "voice_reply": reply_voice or reply_text,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,

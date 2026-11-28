@@ -90,7 +90,7 @@ class LoteAlCambiarDeGranjaTest(unittest.TestCase):
         p[0]["Lineas"][0]["LineasPienso"][0]["Silo"] = "2"
         r = turno(brain, "no, para la granja 2 al silo 2", "PP_CAPTURE", p, r["agent_state"])
         self.assertEqual(parms(r)["Estado"], "PP_CAPTURE")
-        self.assertIn("02, 03", r["reply"])
+        self.assertIn("02 (entró 12/09/2025) o 03 (entró 18/06/2026)", r["reply"])
         r = turno(brain, "si", "PP_CREATE", parms(r)["Pedido"], r["agent_state"])
         self.assertEqual(brain.creados, [])
 

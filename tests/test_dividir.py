@@ -201,7 +201,7 @@ class AgenteDividirTest(unittest.TestCase):
         brain = FakeBrain(granja("0001"), fallos={2})
         r = self.confirmar(brain, self.resumen(brain))
         parms = r["agent_state"]["ModelParms"]
-        self.assertEqual(r["reply"], "Creado el pedido 31. El 2 ha fallado. ¿Lo intento otra vez?")
+        self.assertEqual(r["reply"], "[ERROR] Creado el pedido 31. El 2 ha fallado. ¿Lo intento otra vez?")
         self.assertFalse(r["delete_conversation"])
         self.assertEqual(parms["Estado"], "PP_CONFIRM")
         self.assertEqual([c["PedidoId"] for c in parms["PedidosCreados"]], [31])
@@ -215,7 +215,7 @@ class AgenteDividirTest(unittest.TestCase):
     def test_fallo_del_primero_no_anuncia_nada_creado(self):
         brain = FakeBrain(granja("0001"), fallos={1})
         r = self.confirmar(brain, self.resumen(brain))
-        self.assertEqual(r["reply"], "No he podido crear el pedido. ¿Lo intento otra vez?")
+        self.assertEqual(r["reply"], "[ERROR] No he podido crear el pedido. No lo des por hecho. ¿Lo intento otra vez?")
         self.assertEqual(brain.creados, [])
         self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "PP_CONFIRM")
 
@@ -233,7 +233,7 @@ class AgenteDividirTest(unittest.TestCase):
         self.assertIn("Total 6000 kg.", r["reply"])
         r2 = self.confirmar(brain, r)
         self.assertEqual(len(brain.creados), 1)
-        self.assertTrue(r2["reply"].startswith("Pedido 31 creado."))
+        self.assertTrue(r2["reply"].startswith("[OK] Pedido 31 creado."))
 
 
 if __name__ == "__main__":

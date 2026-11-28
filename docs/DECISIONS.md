@@ -10,6 +10,31 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Tarjetas del reloj (rama `hector-ux-reloj`)
+- Quién: RecklessCat55 (Héctor, vía Claude)
+- Decisión:
+  - `reply` puede empezar por una etiqueta: `[INFO]`, `[ELIGE]`, `[CONFIRMA]`, `[OK]` o `[ERROR]`.
+    `watch_ui.cpp` la quita y pinta la respuesta como tarjeta a todo el ancho, con una banda
+    de color, icono y palabra (INFO, ELIGE, BORRADOR, HECHO, REVISA). Sin etiqueta, o con una
+    desconocida, se ve la burbuja de siempre.
+  - `voice_reply` nunca lleva la etiqueta, y tampoco se guarda en `Message_text` del estado:
+    la pone `build_result()`. Así el LLM no la ve ni la copia.
+  - Cada agente elige la tarjeta en `set_message(texto, voz, tarjeta)`. Helper común:
+    `PedidoPienso/tarjetas.py` (Recordatorios lo importa de ahí). En Recordatorios, si no se
+    dice ninguna y el estado es `REM_CONFIRM`, sale `[CONFIRMA]`.
+  - En el reloj, los kilos se enseñan con punto de miles («10.000 kg»; solo cifras seguidas de
+    «kg») y la barra de reposo dice «Pulsa y suelta BOOT» (mantener BOOT sube el volumen).
+  - Textos: lotes con fecha de entrada («02 (entró 12/09/2025) o 03 (…)»), «¿qué llevo?» repite
+    el resumen, se entienden «d'acord», «endavant», «vinga», «sortir», «prou», «deixa-ho», y el
+    resumen de un recordatorio lleva el día de la semana («dom 29/11/2026»).
+- Por qué: investigación UX del reloj para granjeros (vista cansada, guantes, ruido, catalán).
+  [Documento](https://claude.ai/artifact/D2jMquEJoD98nJo7KEAm5P),
+  [pantallas](https://claude.ai/artifact/1uVNwZ8Z6Nxdfcc4m6jEXq) y maqueta en
+  `docs/maqueta/reloj.html`.
+- Se mantiene el tema claro de Luca en `watch_ui.cpp`: la investigación proponía fondo negro,
+  pero el tema claro ya está probado en el reloj. Si se quiere cambiar, lo decide Luca.
+- Afecta a: Luca (`PedidoPiensoAgent.py`, prompt, `watch_ui.cpp`), Eric (`ReminderAgent.py`).
+
 ## 2026-11-28: Mover o posponer un recordatorio que ya existe (clave `PendienteMover`)
 - Quién: epl1185 (Eric, vía Claude)
 - Decisión:
