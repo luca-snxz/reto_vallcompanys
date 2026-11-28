@@ -370,6 +370,13 @@ class PedidoPiensoAgent:
         estado_llm = model_parms["Estado"]
         self._log("estado previo=%s | LLM propone=%s", estado_prev, estado_llm)
 
+        # Opcional 2: si un pedido dividido se quedó a medias, los trozos ya creados se
+        # recuerdan en TODOS los mensajes (también tras un «no» o una consulta). Si no, al
+        # volver a confirmar se crearían otra vez.
+        creados = prev.get("PedidosCreados")
+        if isinstance(creados, list) and creados:
+            model_parms["PedidosCreados"] = creados
+
         # Regla 10: salir en cualquier momento.
         if estado_llm in self.EXIT_STATES or self._usuario_quiere_salir():
             model_parms["Estado"] = "PP_EXIT"
@@ -722,6 +729,14 @@ class PedidoPiensoAgent:
             voz = f"Pedido de {total} kilos para {nombre}. ¿Lo confirmo?"
         if pedido.get("Observaciones"):
             texto += f" Obs: {pedido['Observaciones']}."
+        # Opcional 2: si ya se creó algún trozo de un pedido dividido, que el granjero lo sepa.
+        creados = self.chatGPTResponse.get("ModelParms", {}).get("PedidosCreados") or []
+        ids = [c.get("PedidoId") for c in creados if isinstance(c, dict) and c.get("PedidoId") is not None]
+        if ids:
+            ya = (f"Ya está creado el pedido {ids[0]}." if len(ids) == 1
+                  else f"Ya están creados los pedidos {self._lista(ids)}.")
+            texto = f"{ya} {texto}"
+            voz = f"{ya} {voz}"
         texto += " ¿Confirmo?"
         return texto, voz
 
