@@ -646,13 +646,13 @@ class TestCancelar(unittest.TestCase):
         brain = self.brain(cancel_updated=False)
         r1, _ = self.pedir("cancela el recordatorio 12", "12", brain)
         r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
-        self.assertEqual(r2["reply"], "No he podido cancelarlo.")
+        self.assertEqual(r2["reply"], "No he podido cancelarlo. ¿Lo intento otra vez?")
 
     def test_excepcion_al_cancelar(self):
         brain = self.brain(falla_cancel=True)
         r1, _ = self.pedir("cancela el recordatorio 12", "12", brain)
         r2, _ = turno("sí", llm("REM_CANCEL"), r1["agent_state"], brain)
-        self.assertEqual(r2["reply"], "No he podido cancelarlo.")
+        self.assertEqual(r2["reply"], "No he podido cancelarlo. ¿Lo intento otra vez?")
 
     def test_error_al_consultar(self):
         r, brain = self.pedir("cancela el recordatorio 12", "12", self.brain(falla_lista=True))

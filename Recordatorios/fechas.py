@@ -149,6 +149,49 @@ def hora_dicha(texto):
     return horas[0] if horas else None
 
 
+# Hora dicha justo después de corregir: «a las 2, no, a las 3», «a las 9, mejor a las 10»,
+# «no a las 2 sino a las 3». Tiene que ir pegada a la palabra de corrección: en «a las 5 que
+# no se me olvide la reunión de las 6» el «no» no corrige ninguna hora.
+RE_HORA_CORREGIDA = re.compile(
+    r"\b(?:no|mejor|sino|perdon)\s+(?:mejor\s+)?(?:(?:a|para|sobre|hacia)\s+)?las?\s+" + _NUM + r"\b"
+)
+
+
+def hora_que_vale(texto):
+    """(hora, desde): la hora que vale del mensaje y desde qué posición buscar su franja.
+
+    Normalmente la primera hora dicha (desde 0). Si el usuario se corrige, la corregida
+    (la última), y su franja se busca a partir de la corrección: en «a las 9 de la noche,
+    no, a las 10 de la mañana» vale «10 de la mañana». Antes ganaba siempre la primera
+    («a las 9, no, mejor a las 10 de la mañana» se guardaba a las 09:00: auditoría).
+    """
+    horas = horas_dichas(texto)
+    if not horas:
+        return None, 0
+    corregidas = list(RE_HORA_CORREGIDA.finditer(texto)) if len(horas) >= 2 else []
+    if corregidas:
+        m = corregidas[-1]
+        valor = m.group(1)
+        return (NUMEROS[valor] if valor in NUMEROS else int(valor)), m.start()
+    return horas[0], 0
+
+
+# Respuesta con solo la hora a «¿A qué hora?»: «5», «las cinco», «a la una y media».
+RE_HORA_SUELTA = re.compile(
+    r"^(?:pues )?(?:a )?(?:las? )?" + _NUM
+    + r"(?: y media| y cuarto| menos cuarto| en punto)?(?: por favor)?$"
+)
+
+
+def hora_suelta(texto):
+    """Hora (int) si el mensaje es SOLO una hora sin «a las» («5», «cinco»), o None."""
+    m = RE_HORA_SUELTA.match(texto)
+    if not m:
+        return None
+    valor = m.group(1)
+    return NUMEROS[valor] if valor in NUMEROS else int(valor)
+
+
 def varias_horas(texto):
     """True si el mensaje parece pedir varios recordatorios («a las 17 y a las 20»)."""
     return len(set(horas_dichas(texto))) >= 2 and not RE_CORRECCION.search(texto)
@@ -313,11 +356,16 @@ RE_RELATIVO = re.compile(
     _INICIO + r"(?:"
     r"(?P<media_hora>media hora)"
     r"|(?P<cuarto>un cuarto de hora)"
-    r"|(?P<horas>" + _CANT[1:-1] + r")\s+horas?(?P<y_media>\s+y\s+media)?"
+    r"|(?P<tres_cuartos>tres cuartos de hora)"
+    r"|(?P<horas>" + _CANT[1:-1] + r")\s+horas?"
+    r"(?:\s+y\s+(?P<fraccion>media|cuarto|tres cuartos))?"
     r"(?:\s+y\s+(?P<min_extra>" + _CANT[1:-1] + r")\s+minutos?)?"
     r"|(?P<minutos>" + _CANT[1:-1] + r")\s+minutos?"
     r")\b"
 )
+# «y media», «y cuarto», «y tres cuartos» detrás de las horas («en una hora y cuarto» = 75;
+# antes daba 60 porque solo se miraba «y media»: auditoría).
+_FRACCIONES = {"media": 30, "cuarto": 15, "tres cuartos": 45}
 
 
 def _cantidad(texto):
@@ -331,8 +379,9 @@ def minutos_relativos(texto_normalizado):
     """
     m = RE_RELATIVO.search(texto_normalizado)
     if not m:
-        if re.search(_INICIO + r"(?:una\s+)?hora\s+y\s+media\b", texto_normalizado):
-            return 90
+        m = re.search(_INICIO + r"(?:una\s+)?hora\s+y\s+(media|cuarto|tres cuartos)\b", texto_normalizado)
+        if m:
+            return 60 + _FRACCIONES[m.group(1)]
         if re.search(_INICIO + r"una\s+hora\b", texto_normalizado):
             return 60
         return None
@@ -340,10 +389,12 @@ def minutos_relativos(texto_normalizado):
         return 30
     if m.group("cuarto"):
         return 15
+    if m.group("tres_cuartos"):
+        return 45
     if m.group("horas"):
         total = _cantidad(m.group("horas")) * 60
-        if m.group("y_media"):
-            total += 30
+        if m.group("fraccion"):
+            total += _FRACCIONES[m.group("fraccion")]
         if m.group("min_extra"):
             total += _cantidad(m.group("min_extra"))
         return total
