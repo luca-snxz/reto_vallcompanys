@@ -1,5 +1,9 @@
 #include "watch_app.h"
 
+// Tamano y color de la letra nativa, para dibujar tildes, enes y signos a mano.
+static int uiNativeTextSize = 1;
+static uint16_t uiNativeTextColor = RGB565_WHITE;
+
 uint16_t uiColorBackground() {
   return gfx->color565(7, 12, 28);
 }
@@ -38,6 +42,302 @@ uint16_t uiColorMutedText() {
   return gfx->color565(155, 184, 214);
 }
 
+// ---------------------------------------------------------------------------
+// Tema claro del chat (HackEPS 2026, equipo raton8).
+// Fondo blanco y letra negra: se lee mejor, sobre todo para personas mayores
+// y a pleno sol. Cada estado tiene su color (verde listo, rojo grabando,
+// ambar pensando, azul hablando) para entenderlo de reojo, sin leer.
+// Las pantallas de WiFi siguen con los colores oscuros de arriba.
+// ---------------------------------------------------------------------------
+
+static const int kChatTextTop = 14;              // del borde de la burbuja a la primera linea
+static const int kChatBubbleGap = 10;            // separacion entre burbujas
+static const int kChatBubbleMaxWidthPercent = 90;
+static const int kChatBubbleMinWidth = 120;
+static const int kStatusBarMaxChars = 25;
+
+// true mientras se ve la pantalla del chat; asi la bateria se redibuja con
+// la cabecera clara y no con la capsula oscura de las otras pantallas.
+static bool uiChatHeaderVisible = false;
+
+enum UiStatusKind {
+  UI_STATUS_READY,
+  UI_STATUS_OK,
+  UI_STATUS_INFO,
+  UI_STATUS_WARNING,
+  UI_STATUS_ERROR,
+  UI_STATUS_RECORDING,
+  UI_STATUS_THINKING,
+  UI_STATUS_SPEAKING,
+  UI_STATUS_REMINDER,
+};
+
+uint16_t uiLightBackground() { return gfx->color565(255, 255, 255); }
+uint16_t uiLightInk() { return gfx->color565(17, 17, 17); }
+uint16_t uiLightMuted() { return gfx->color565(95, 99, 104); }
+uint16_t uiLightDivider() { return gfx->color565(221, 221, 221); }
+uint16_t uiLightUserBubble() { return gfx->color565(230, 232, 235); }
+uint16_t uiLightReplyBubble() { return gfx->color565(212, 239, 221); }
+uint16_t uiLightNumberMark() { return gfx->color565(255, 216, 74); }
+uint16_t uiLightGreen() { return gfx->color565(23, 138, 76); }
+uint16_t uiLightRed() { return gfx->color565(211, 47, 47); }
+uint16_t uiLightAmber() { return gfx->color565(217, 130, 0); }
+uint16_t uiLightBlue() { return gfx->color565(11, 127, 176); }
+uint16_t uiLightReminder() { return gfx->color565(185, 131, 0); }
+
+uint16_t uiStatusAccent(UiStatusKind kind) {
+  switch (kind) {
+    case UI_STATUS_ERROR:
+    case UI_STATUS_RECORDING: return uiLightRed();
+    case UI_STATUS_WARNING:
+    case UI_STATUS_THINKING: return uiLightAmber();
+    case UI_STATUS_INFO:
+    case UI_STATUS_SPEAKING: return uiLightBlue();
+    case UI_STATUS_REMINDER: return uiLightReminder();
+    default: return uiLightGreen();
+  }
+}
+
+uint16_t uiStatusTint(UiStatusKind kind) {
+  switch (kind) {
+    case UI_STATUS_ERROR:
+    case UI_STATUS_RECORDING: return gfx->color565(253, 227, 227);
+    case UI_STATUS_WARNING:
+    case UI_STATUS_THINKING: return gfx->color565(255, 240, 212);
+    case UI_STATUS_INFO:
+    case UI_STATUS_SPEAKING: return gfx->color565(224, 241, 249);
+    case UI_STATUS_REMINDER: return gfx->color565(255, 243, 207);
+    default: return gfx->color565(227, 245, 234);
+  }
+}
+
+// Que esta haciendo el reloj ahora. Se deduce del estado de la app y del
+// mensaje de estado que ponen los otros archivos del firmware (que no se tocan).
+UiStatusKind currentStatusKind() {
+  if (reminderOverlay.visible) {
+    return UI_STATUS_REMINDER;
+  }
+  if (appState == STATE_RECORDING) {
+    return UI_STATUS_RECORDING;
+  }
+  if (statusText.length() == 0) {
+    return UI_STATUS_READY;
+  }
+  if (statusText.startsWith("Enviando") || statusText.startsWith("Audio enviado")) {
+    return UI_STATUS_THINKING;
+  }
+  if (statusText.startsWith("Reproduciendo")) {
+    return UI_STATUS_SPEAKING;
+  }
+  if (statusColor == RGB565_RED) {
+    return UI_STATUS_ERROR;
+  }
+  if (statusColor == RGB565_YELLOW) {
+    return UI_STATUS_WARNING;
+  }
+  if (statusColor == RGB565_GREEN) {
+    return UI_STATUS_OK;
+  }
+  return UI_STATUS_INFO;
+}
+
+String statusBarLabel(UiStatusKind kind) {
+  switch (kind) {
+    case UI_STATUS_READY: return "Toca BOOT y habla";
+    case UI_STATUS_RECORDING: return "Grabando";
+    case UI_STATUS_THINKING: return "Pensando...";
+    case UI_STATUS_SPEAKING: return "Hablando...";
+    case UI_STATUS_REMINDER: return "PWR cierra el aviso";
+    default: break;
+  }
+  String text = singleLineStatus(statusText);
+  return trimmedServerMessage(text, kStatusBarMaxChars);
+}
+
+void fillRoundRectSafe(int x, int y, int w, int h, int r, uint16_t color) {
+  if (w <= 0 || h <= 0) {
+    return;
+  }
+  r = min(r, min(w, h) / 2);
+  if (r <= 0) {
+    gfx->fillRect(x, y, w, h, color);
+  } else {
+    gfx->fillRoundRect(x, y, w, h, r, color);
+  }
+}
+
+// Rectangulo redondeado con borde de 2 px (relleno de color de borde y encima el interior).
+void fillBorderedRoundRect(int x, int y, int w, int h, int r, uint16_t fill, uint16_t border) {
+  fillRoundRectSafe(x, y, w, h, r, border);
+  fillRoundRectSafe(x + 2, y + 2, w - 4, h - 4, max(0, r - 2), fill);
+}
+
+// Texto centrado con la letra de pixeles. Cada letra ocupa 6 px por el tamano.
+void drawCenteredUiText(const String& text, int y, int size, uint16_t color) {
+  gfx->setFont((const GFXfont *)nullptr);
+  gfx->setTextSize(size);
+  gfx->setTextWrap(false);
+  gfx->setTextColor(color);
+  uiNativeTextSize = size;
+  uiNativeTextColor = color;
+
+  const String safeText = sanitizeDisplayText(text, false);
+  const int textWidth = utf8VisibleLength(safeText) * 6 * size;
+  gfx->setCursor(max(0, (gfx->width() - textWidth) / 2), y);
+  printUiText(safeText);
+}
+
+// Microfono grande hecho con formas simples. scalePercent = 100 es el tamano normal.
+void drawMicIcon(int cx, int cy, int scalePercent, uint16_t color, uint16_t background) {
+  auto s = [scalePercent](int value) { return (value * scalePercent) / 100; };
+  fillRoundRectSafe(cx - s(19), cy - s(12), s(38), s(32), s(19), color);
+  fillRoundRectSafe(cx - s(15), cy - s(12), s(30), s(28), s(15), background);
+  gfx->fillRect(cx - s(19), cy - s(14), s(38), s(16), background);
+  fillRoundRectSafe(cx - s(11), cy - s(30), s(22), s(40), s(11), color);
+  gfx->fillRect(cx - s(2), cy + s(19), s(4), s(10), color);
+  fillRoundRectSafe(cx - s(12), cy + s(28), s(24), s(4), s(2), color);
+}
+
+void drawSmallMicIcon(int cx, int cy, uint16_t color) {
+  fillRoundRectSafe(cx - 4, cy - 8, 8, 12, 4, color);
+  gfx->fillRect(cx - 1, cy + 4, 2, 3, color);
+  gfx->fillRect(cx - 5, cy + 6, 10, 2, color);
+}
+
+void drawSpeakerIcon(int cx, int cy, uint16_t color) {
+  gfx->fillRect(cx - 9, cy - 5, 6, 10, color);
+  gfx->fillTriangle(cx - 3, cy - 5, cx + 5, cy - 11, cx + 5, cy + 11, color);
+  gfx->fillTriangle(cx - 3, cy - 5, cx + 5, cy + 11, cx - 3, cy + 5, color);
+}
+
+void drawBellIcon(int cx, int cy, uint16_t color) {
+  gfx->fillCircle(cx, cy - 4, 16, color);
+  gfx->fillRect(cx - 16, cy - 4, 32, 16, color);
+  fillRoundRectSafe(cx - 22, cy + 10, 44, 6, 3, color);
+  gfx->fillCircle(cx, cy + 21, 5, color);
+  gfx->fillCircle(cx, cy - 21, 3, color);
+}
+
+void drawSmallBellIcon(int cx, int cy, uint16_t color) {
+  gfx->fillCircle(cx, cy - 1, 7, color);
+  gfx->fillRect(cx - 7, cy - 1, 14, 6, color);
+  fillRoundRectSafe(cx - 9, cy + 4, 18, 3, 1, color);
+}
+
+void drawExclamationIcon(int cx, int cy, int height, uint16_t color) {
+  const int stemHeight = (height * 3) / 4;
+  fillRoundRectSafe(cx - 3, cy - (height / 2), 6, stemHeight, 2, color);
+  fillRoundRectSafe(cx - 3, cy + (height / 2) - 5, 6, 6, 2, color);
+}
+
+// Cabecera: hora grande y bateria, centradas. La redibuja tambien el aviso
+// de bateria del firmware cada minuto.
+void drawChatHeader() {
+  const int screenWidth = gfx->width();
+  const uint16_t ink = uiLightInk();
+
+  gfx->fillRect(0, 0, screenWidth, CHAT_AREA_TOP, uiLightBackground());
+  gfx->drawFastHLine(0, CHAT_AREA_TOP - 1, screenWidth, uiLightDivider());
+
+  const String clockText = currentSpainTimeText();
+  String batteryLabel = "--%";
+  if (batteryPercent >= 0) {
+    batteryLabel = String(batteryPercent) + "%";
+  }
+  if (batteryCharging) {
+    batteryLabel += "+";
+  }
+
+  uint16_t batteryColor = uiLightMuted();
+  if (batteryPercent >= 0) {
+    if (batteryPercent <= 20) {
+      batteryColor = uiLightRed();
+    } else if (batteryPercent <= 50) {
+      batteryColor = uiLightAmber();
+    } else {
+      batteryColor = uiLightGreen();
+    }
+  } else if (batteryUsbPresent) {
+    batteryColor = uiLightBlue();
+  }
+
+  const int clockWidth = clockText.length() * 18;
+  const int iconWidth = 26;
+  const int capWidth = 3;
+  const int labelWidth = batteryLabel.length() * 12;
+  const int groupWidth = clockWidth + 18 + iconWidth + capWidth + 6 + labelWidth;
+  int x = (screenWidth - groupWidth) / 2;
+
+  useUiTextStyle(ink, -1);
+  gfx->setTextSize(3);
+  gfx->setCursor(x, 18);
+  gfx->print(clockText);
+  x += clockWidth + 18;
+
+  const int iconY = 21;
+  gfx->drawRoundRect(x, iconY, iconWidth, 14, 3, ink);
+  gfx->drawRoundRect(x + 1, iconY + 1, iconWidth - 2, 12, 2, ink);
+  gfx->fillRect(x + iconWidth, iconY + 4, capWidth, 6, ink);
+
+  int fillLevel = 0;
+  if (batteryPercent >= 0) {
+    fillLevel = map(constrain(batteryPercent, 0, 100), 0, 100, 0, iconWidth - 6);
+  } else if (batteryUsbPresent) {
+    fillLevel = (iconWidth - 6) / 3;
+  }
+  if (fillLevel > 0) {
+    gfx->fillRect(x + 3, iconY + 3, fillLevel, 8, batteryColor);
+  }
+  x += iconWidth + capWidth + 6;
+
+  useUiTextStyle(batteryColor, -1);
+  gfx->setCursor(x, iconY);
+  gfx->print(batteryLabel);
+}
+
+// Pantalla sin conversacion: explica que se puede pedir y como hablar.
+void drawWelcomePanel() {
+  const int cx = gfx->width() / 2;
+  gfx->fillCircle(cx, 150, 58, uiLightGreen());
+  drawMicIcon(cx, 152, 100, uiLightBackground(), uiLightGreen());
+  drawCenteredUiText("Pide pienso", 244, 3, uiLightInk());
+  drawCenteredUiText("o un aviso", 278, 3, uiLightInk());
+  drawCenteredUiText("Mantener BOOT:", 336, 2, uiLightMuted());
+  drawCenteredUiText("volumen", 358, 2, uiLightMuted());
+}
+
+// Grabando: pantalla entera para que se vea que el reloj esta escuchando.
+void drawRecordingPanel() {
+  const int cx = gfx->width() / 2;
+  gfx->fillCircle(cx, 160, 86, uiStatusTint(UI_STATUS_RECORDING));
+  gfx->fillCircle(cx, 160, 64, uiLightRed());
+  drawMicIcon(cx, 162, 100, uiLightBackground(), uiLightRed());
+  drawCenteredUiText("Te escucho", 268, 4, uiLightInk());
+  drawCenteredUiText("BOOT: enviar", 322, 3, uiLightGreen());
+  drawCenteredUiText("PWR: cancelar", 358, 3, uiLightRed());
+}
+
+// Enviando y esperando respuesta: que no vuelva a hablar ni a pulsar.
+void drawThinkingPanel() {
+  const int cx = gfx->width() / 2;
+  gfx->fillCircle(cx, 160, 64, gfx->color565(240, 160, 0));
+  gfx->fillCircle(cx - 24, 160, 8, uiLightBackground());
+  gfx->fillCircle(cx, 160, 8, uiLightBackground());
+  gfx->fillCircle(cx + 24, 160, 8, uiLightBackground());
+  drawCenteredUiText("Pensando...", 268, 4, uiLightInk());
+  drawCenteredUiText("Un momento", 322, 2, uiLightMuted());
+}
+
+// Error: tarjeta grande en el centro que dice que hacer. El detalle va en la barra.
+void drawErrorCard() {
+  const int cx = gfx->width() / 2;
+  fillBorderedRoundRect(30, 150, gfx->width() - 60, 130, 12, uiLightBackground(), uiLightRed());
+  gfx->fillCircle(cx, 186, 22, uiLightRed());
+  drawExclamationIcon(cx, 186, 28, uiLightBackground());
+  drawCenteredUiText("Algo ha fallado", 226, 3, uiLightInk());
+  drawCenteredUiText("Toca BOOT y repite", 258, 2, uiLightMuted());
+}
+
 void drawChatBackdrop() {
   // Keep the conversation background flat.  The display renders many thin
   // horizontal primitives with visible banding, especially around bubbles.
@@ -46,7 +346,7 @@ void drawChatBackdrop() {
     CHAT_AREA_TOP,
     gfx->width(),
     gfx->height() - CHAT_AREA_TOP - CHAT_AREA_BOTTOM_MARGIN,
-    uiColorBackground()
+    uiLightBackground()
   );
 }
 
@@ -99,8 +399,7 @@ enum UiGlyphDecoration {
 
 // The built-in Arduino_GFX font is reliable on this display, but only contains
 // ASCII. Keep using it and compose the few Spanish/Catalan marks it lacks.
-static int uiNativeTextSize = 1;
-static uint16_t uiNativeTextColor = RGB565_WHITE;
+// (uiNativeTextSize y uiNativeTextColor se declaran al principio del archivo.)
 
 bool resolveLatin1Letter(uint8_t value, char& base, UiGlyphDecoration& decoration) {
   decoration = UI_GLYPH_NONE;
@@ -202,6 +501,12 @@ String sanitizeDisplayText(const String& input, bool keepLineBreaks) {
       if (next == 0xBF || next == 0xA1 || next == 0xB7) {
         output += (char)c;
         output += input[i + 1];
+        i++;
+        continue;
+      }
+      if (next == 0xAB || next == 0xBB) {
+        // Comillas espanolas: la letra del reloj no las tiene y salian como '?'.
+        output += '"';
         i++;
         continue;
       }
@@ -475,13 +780,8 @@ int utf8SafePrefixLength(const String& value, int maxChars) {
   return index;
 }
 
-void drawBatteryIndicator() {
-  if (gfx == nullptr) {
-    return;
-  }
-
-  useDefaultTextStyle();
-
+// Capsula oscura de bateria, para las pantallas de WiFi y de mensajes.
+void drawBatteryPill() {
   useDefaultTextStyle();
   const int x = (gfx->width() - BATTERY_WIDGET_WIDTH) / 2;
   const int y = BATTERY_WIDGET_MARGIN;
@@ -553,6 +853,20 @@ void drawBatteryIndicator() {
 
   gfx->setCursor(textX, textY);
   gfx->print(batteryLabel);
+}
+
+// El firmware llama aqui cada minuto para actualizar la bateria.
+// En el chat se redibuja la cabecera clara; en el resto, la capsula oscura.
+void drawBatteryIndicator() {
+  if (gfx == nullptr) {
+    return;
+  }
+
+  if (uiChatHeaderVisible && uiMode == UI_MODE_CHAT) {
+    drawChatHeader();
+  } else {
+    drawBatteryPill();
+  }
 }
 
 void drawCenteredLine(const String& text, int centerY, uint16_t color, int textSize) {
@@ -699,6 +1013,7 @@ int splitTextIntoLines(const String& msg, String lines[], int maxLines, int maxC
 }
 
 void showMessage(const String& msg, uint16_t color, int textSize) {
+  uiChatHeaderVisible = false;
   gfx->fillScreen(RGB565_BLACK);
 
   const int maxLines = 6;
@@ -859,7 +1174,7 @@ void clearChatHistory() {
 
 int chatMaxCharsPerLine() {
   const int characterWidth = 6 * CHAT_TEXT_SIZE;
-  const int maxBubbleWidth = (gfx->width() * 82) / 100;
+  const int maxBubbleWidth = (gfx->width() * kChatBubbleMaxWidthPercent) / 100;
   const int contentWidth = max(1, maxBubbleWidth - (CHAT_BUBBLE_TEXT_PADDING_X * 2));
   const int widthLimitedCharacters = max(1, contentWidth / characterWidth);
   return min(CHAT_BUBBLE_MAX_CHARS, widthLimitedCharacters);
@@ -886,8 +1201,8 @@ int chatBubbleWidthForLines(const String lines[], int lineCount) {
   }
 
   const int contentWidth = longestLine * 6 * CHAT_TEXT_SIZE;
-  const int maxBubbleWidth = (gfx->width() * 82) / 100;
-  const int minBubbleWidth = min(150, maxBubbleWidth);
+  const int maxBubbleWidth = (gfx->width() * kChatBubbleMaxWidthPercent) / 100;
+  const int minBubbleWidth = min(kChatBubbleMinWidth, maxBubbleWidth);
   const int paddedWidth = contentWidth + (CHAT_BUBBLE_TEXT_PADDING_X * 2);
   return constrain(paddedWidth, minBubbleWidth, maxBubbleWidth);
 }
@@ -948,7 +1263,7 @@ int totalChatContentHeight() {
     }
 
     if (totalHeight > 0) {
-      totalHeight += 12;
+      totalHeight += kChatBubbleGap;
     }
     totalHeight += bubbleHeight;
   }
@@ -997,91 +1312,94 @@ void scrollChatBy(int delta) {
   }
 }
 
+// Barra de abajo: una pastilla del color del estado, con icono y texto corto.
 void drawStatusBar() {
-  String status = singleLineStatus(statusText);
-  uint16_t barColor = statusColor;
-  if (status.length() == 0) {
-    status = currentSpainTimeText();
-    barColor = RGB565_CYAN;
+  const UiStatusKind kind = currentStatusKind();
+  const uint16_t accent = uiStatusAccent(kind);
+  const uint16_t tint = uiStatusTint(kind);
+  const uint16_t iconInk = uiLightBackground();
+
+  const int barX = 20;
+  const int barWidth = gfx->width() - 40;
+  const int barHeight = 46;
+  const int barY = gfx->height() - CHAT_AREA_BOTTOM_MARGIN + 8;
+  fillBorderedRoundRect(barX, barY, barWidth, barHeight, 12, tint, accent);
+
+  const int iconX = barX + 30;
+  const int iconY = barY + (barHeight / 2);
+  gfx->fillCircle(iconX, iconY, 15, accent);
+  switch (kind) {
+    case UI_STATUS_RECORDING:
+      gfx->fillCircle(iconX, iconY, 7, iconInk);
+      break;
+    case UI_STATUS_THINKING:
+      gfx->fillCircle(iconX - 7, iconY, 3, iconInk);
+      gfx->fillCircle(iconX, iconY, 3, iconInk);
+      gfx->fillCircle(iconX + 7, iconY, 3, iconInk);
+      break;
+    case UI_STATUS_SPEAKING:
+    case UI_STATUS_INFO:
+      drawSpeakerIcon(iconX + 1, iconY, iconInk);
+      break;
+    case UI_STATUS_ERROR:
+    case UI_STATUS_WARNING:
+      drawExclamationIcon(iconX, iconY, 18, iconInk);
+      break;
+    case UI_STATUS_REMINDER:
+      drawSmallBellIcon(iconX, iconY, iconInk);
+      break;
+    default:
+      drawSmallMicIcon(iconX, iconY + 1, iconInk);
+      break;
   }
-  const int barWidth = gfx->width() - 24;
-  const int barHeight = 30;
-  const int x = (gfx->width() - barWidth) / 2;
-  const int y = gfx->height() - barHeight - 12;
 
-  gfx->fillRoundRect(x + 2, y + 3, barWidth, barHeight, 14, uiColorBubbleShadow());
-  gfx->fillRoundRect(x, y, barWidth, barHeight, 14, uiColorPanel());
-  gfx->drawRoundRect(x, y, barWidth, barHeight, 14, gfx->color565(47, 75, 116));
-  gfx->fillRoundRect(x + 4, y + 4, 5, barHeight - 8, 2, barColor);
-
-  useUiTextStyle(barColor, uiColorPanel());
-
-  int16_t x1, y1;
-  uint16_t w, h;
-  const String displayStatus = sanitizeDisplayText(status, false);
-  gfx->getTextBounds(asciiTextForNativeFont(displayStatus), 0, 0, &x1, &y1, &w, &h);
-  const int textX = (gfx->width() - w) / 2;
-  const int textY = y + 19;
-
-  gfx->setCursor(textX, textY);
-  printUiText(displayStatus);
+  useUiTextStyle(uiLightInk(), -1);
+  gfx->setCursor(barX + 56, barY + 16);
+  printUiText(statusBarLabel(kind));
 }
 
+// Recordatorio a pantalla completa: hora grande, texto centrado y boton PWR.
 void drawReminderOverlay() {
   if (!reminderOverlay.visible || gfx == nullptr) {
     return;
   }
 
-  const int overlayMargin = 12;
-  const int overlayWidth = gfx->width() - (overlayMargin * 2);
-  const int maxTextLines = 5;
-  const int maxCharsPerLine = 14;
+  const int panelX = 16;
+  const int panelY = CHAT_AREA_TOP + 8;
+  const int panelWidth = gfx->width() - (panelX * 2);
+  const int panelHeight = (gfx->height() - CHAT_AREA_BOTTOM_MARGIN) - 6 - panelY;
+  const int cx = gfx->width() / 2;
+  const uint16_t ink = uiLightInk();
+
+  fillBorderedRoundRect(panelX, panelY, panelWidth, panelHeight, 14, uiStatusTint(UI_STATUS_REMINDER), uiLightReminder());
+  drawBellIcon(cx, panelY + 40, uiLightReminder());
+  drawCenteredUiText("RECORDATORIO", panelY + 74, 2, gfx->color565(138, 98, 0));
+
+  // showReminderOverlay ya guarda la fecha como "dd-mm-aaaa hh:mm": se parte en hora y fecha.
+  String schedule = reminderOverlay.scheduledAt;
+  schedule.trim();
+  if (schedule.length() >= 16 && schedule.charAt(2) == '-' && schedule.charAt(10) == ' ') {
+    drawCenteredUiText(schedule.substring(11, 16), panelY + 100, 6, ink);
+    drawCenteredUiText(schedule.substring(0, 10), panelY + 158, 2, uiLightMuted());
+  } else if (schedule.length() > 0) {
+    drawCenteredUiText(trimmedServerMessage(schedule, 18), panelY + 120, 3, ink);
+  }
+
+  gfx->fillRect(panelX + 24, panelY + 186, panelWidth - 48, 1, gfx->color565(230, 211, 154));
+
+  const int maxTextLines = 3;
   String lines[maxTextLines];
-  const int textLineHeight = 30;
-  const int lineCount = splitTextIntoLines(reminderOverlay.text, lines, maxTextLines, maxCharsPerLine);
-  const bool hasText = lineCount > 0;
-  const bool hasSchedule = reminderOverlay.scheduledAt.length() > 0;
-  const int headerHeight = 34;
-  const int footerHeight = 36;
-  const int contentHeight = hasText ? (lineCount * textLineHeight) : 0;
-  const int overlayHeight = headerHeight + contentHeight + footerHeight + (hasSchedule ? 20 : 0) + 28;
-  const int overlayX = overlayMargin;
-  const int overlayY = (gfx->height() - overlayHeight) / 2;
-  const uint16_t panelColor = gfx->color565(16, 28, 36);
-  const uint16_t accentColor = gfx->color565(255, 210, 70);
-  const uint16_t titleColor = gfx->color565(255, 238, 170);
-  const uint16_t scheduleColor = gfx->color565(110, 220, 220);
-  const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
-
-  gfx->fillRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
-  gfx->drawRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, accentColor);
-  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(38, 54, 66));
-  gfx->fillCircle(overlayX + 26, overlayY + 22, 5, accentColor);
-
-  useUiTextStyle(titleColor, gfx->color565(38, 54, 66));
-  gfx->setCursor(overlayX + 40, overlayY + 26);
-  printUiText("Recordatorio");
-
-  if (hasSchedule) {
-    useUiTextStyle(scheduleColor, panelColor);
-    gfx->setCursor(overlayX + 18, overlayY + 52);
-    printUiText(singleLineStatus(formattedSchedule));
-  }
-
-  useUiTextStyle(RGB565_WHITE, panelColor);
-  const int firstTextY = overlayY + (hasSchedule ? 82 : 58);
-  if (hasText) {
+  const int lineCount = splitTextIntoLines(reminderOverlay.text, lines, maxTextLines, 18);
+  if (lineCount > 0) {
     for (int i = 0; i < lineCount; i++) {
-      gfx->setCursor(overlayX + 18, firstTextY + (i * textLineHeight));
-      printUiText(lines[i]);
+      drawCenteredUiText(lines[i], panelY + 202 + (i * 30), 3, ink);
     }
+  } else {
+    drawCenteredUiText("Alarma", panelY + 232, 3, ink);
   }
 
-  const int footerY = overlayY + overlayHeight - 36;
-  gfx->fillRect(overlayX + 12, footerY - 8, overlayWidth - 24, 1, gfx->color565(54, 70, 80));
-  useUiTextStyle(RGB565_GREEN, panelColor);
-  gfx->setCursor(overlayX + 18, footerY + 14);
-  printUiText("PWR cerrar");
+  fillRoundRectSafe(cx - 145, panelY + 294, 290, 50, 12, gfx->color565(240, 180, 0));
+  drawCenteredUiText("PWR: cerrar", panelY + 309, 3, ink);
 }
 
 void updateIdleClockDisplay() {
@@ -1102,6 +1420,63 @@ void updateIdleClockDisplay() {
 
   lastRenderedClockMinute = timeInfo.tm_min;
   renderChatScreen();
+}
+
+bool isAsciiDigit(uint8_t c) {
+  return c >= '0' && c <= '9';
+}
+
+// Escribe una linea de burbuja. Si highlightNumbers es true, las cifras
+// (kilos, silos, granjas, fechas como 02/12) llevan un fondo amarillo de
+// rotulador para comprobarlas de un vistazo antes de confirmar el pedido.
+void printChatLine(const String& line, int x, int y, bool highlightNumbers) {
+  const uint16_t ink = uiLightInk();
+  useChatTextStyle(ink, -1);
+  gfx->setCursor(x, y);
+
+  if (!highlightNumbers) {
+    printUiText(line);
+    return;
+  }
+
+  const int charWidth = 6 * CHAT_TEXT_SIZE;
+  const int glyphHeight = 8 * CHAT_TEXT_SIZE;
+  size_t index = 0;
+  while (index < line.length()) {
+    const size_t start = index;
+    if (isAsciiDigit((uint8_t)line[index])) {
+      // Una cifra sigue mientras haya digitos o separadores entre digitos: 12000, 02/12, 9:30.
+      size_t end = index + 1;
+      while (end < line.length()) {
+        const uint8_t c = (uint8_t)line[end];
+        if (isAsciiDigit(c)) {
+          end++;
+          continue;
+        }
+        if ((c == '/' || c == ':' || c == '.' || c == ',') &&
+            (end + 1) < line.length() && isAsciiDigit((uint8_t)line[end + 1])) {
+          end += 2;
+          continue;
+        }
+        break;
+      }
+      const String number = line.substring(start, end);
+      const int cursorX = gfx->getCursorX();
+      const int cursorY = gfx->getCursorY();
+      gfx->fillRect(cursorX - 3, cursorY - 3, (number.length() * charWidth) + 3, glyphHeight + 3, uiLightNumberMark());
+      useChatTextStyle(ink, -1);
+      gfx->setCursor(cursorX, cursorY);
+      printUiText(number);
+      index = end;
+    } else {
+      size_t end = index;
+      while (end < line.length() && !isAsciiDigit((uint8_t)line[end])) {
+        end++;
+      }
+      printUiText(line.substring(start, end));
+      index = end;
+    }
+  }
 }
 
 void drawChatMessages() {
@@ -1131,14 +1506,14 @@ void drawChatMessages() {
     }
 
     if (bubbleY > viewportBottom) {
-      cursorBottom = bubbleY - 12;
+      cursorBottom = bubbleY - kChatBubbleGap;
       continue;
     }
 
     const int visibleTop = max(bubbleY, viewportTop);
     const int visibleBottom = min(bubbleBottom, viewportBottom);
 
-    const uint16_t bubbleColor = fromUser ? uiColorUserBubble() : uiColorReplyBubble();
+    const uint16_t bubbleColor = fromUser ? uiLightUserBubble() : uiLightReplyBubble();
     // A 2 px radius avoids the visibly stepped rings that large rounded
     // rectangles produce on this display, while keeping the bubble softened.
     const int cornerRadius = 2;
@@ -1153,19 +1528,16 @@ void drawChatMessages() {
       cornerRadius,
       bubbleColor
     );
-    useChatTextStyle(RGB565_WHITE, bubbleColor);
-
     for (int lineIndex = 0; lineIndex < lineCount; lineIndex++) {
       const int textX = bubbleX + CHAT_BUBBLE_TEXT_PADDING_X;
-      const int textY = bubbleY + 20 + (lineIndex * CHAT_LINE_HEIGHT);
+      const int textY = bubbleY + kChatTextTop + (lineIndex * CHAT_LINE_HEIGHT);
       const int textBottom = textY + (8 * CHAT_TEXT_SIZE);
       if (textY >= viewportTop && textBottom <= viewportBottom) {
-        gfx->setCursor(textX, textY);
-        printUiText(lines[lineIndex]);
+        printChatLine(lines[lineIndex], textX, textY, !fromUser);
       }
     }
 
-    cursorBottom = bubbleY - 12;
+    cursorBottom = bubbleY - kChatBubbleGap;
   }
 }
 
@@ -1173,12 +1545,29 @@ void renderChatScreen() {
   if (screenLocked || uiMode != UI_MODE_CHAT) {
     return;
   }
-  gfx->fillScreen(uiColorBackground());
+  const UiStatusKind kind = currentStatusKind();
+
+  gfx->fillScreen(uiLightBackground());
   drawChatBackdrop();
-  drawChatMessages();
-  gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
-  gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
-  drawBatteryIndicator();
+
+  // Parte central: segun lo que este pasando, una pantalla grande o el chat.
+  if (kind == UI_STATUS_RECORDING) {
+    drawRecordingPanel();
+  } else if (kind == UI_STATUS_THINKING) {
+    drawThinkingPanel();
+  } else if (chatHistoryCount == 0 && kind != UI_STATUS_ERROR && kind != UI_STATUS_REMINDER) {
+    drawWelcomePanel();
+  } else {
+    drawChatMessages();
+    if (kind == UI_STATUS_ERROR) {
+      drawErrorCard();
+    }
+  }
+
+  // Cabecera y barra se pintan encima para recortar las burbujas que asoman.
+  gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiLightBackground());
+  uiChatHeaderVisible = true;
+  drawChatHeader();
   drawStatusBar();
   drawReminderOverlay();
 }
@@ -1287,6 +1676,7 @@ void scanWiFiNetworks() {
 }
 
 void renderWiFiSelectionScreen() {
+  uiChatHeaderVisible = false;
   gfx->fillScreen(uiColorBackground());
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
   drawBatteryIndicator();
@@ -1365,6 +1755,7 @@ String wifiKeyboardRowText(int rowIndex) {
 }
 
 void renderWiFiPasswordScreen() {
+  uiChatHeaderVisible = false;
   gfx->fillScreen(uiColorBackground());
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
   drawBatteryIndicator();
