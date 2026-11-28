@@ -234,13 +234,22 @@ def normalizar_pedido(pedido):
     return normalizado
 
 
+def _mismo_lote(a, b):
+    """'3' y '03' son el mismo lote (como los silos): el LLM no siempre pone el cero."""
+    a, b = str(a or "").strip(), str(b or "").strip()
+    if a.isdigit() and b.isdigit():
+        return int(a) == int(b)
+    return a.upper() == b.upper()
+
+
 def validar_lote(lote_pedido, lots):
     """Regla 4: devuelve (lote, errores, pregunta, candidatos). Nunca elige entre varios."""
     activos = [str(l.get("Lote")).strip() for l in lots or [] if l.get("Estado") is True]
     if not activos:
         return "", ["La granja no tiene ningun lote activo."], None, []
-    if lote_pedido in activos:
-        return lote_pedido, [], None, []
+    elegido = next((a for a in activos if lote_pedido and _mismo_lote(lote_pedido, a)), None)
+    if elegido:
+        return elegido, [], None, []  # siempre con el codigo oficial ('03', no '3')
     errores = [f"El lote {lote_pedido} no esta activo."] if lote_pedido else []
     if len(activos) == 1:
         return ("", errores, None, []) if lote_pedido else (activos[0], [], None, [])

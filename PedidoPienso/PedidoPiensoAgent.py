@@ -7,11 +7,13 @@ from datetime import datetime
 # Reglas de negocio (Samuel) y matching (Héctor) viven en sus propios módulos.
 # Mientras no estén en main usamos los stubs de abajo; en cuanto existan, se usan solos.
 try:
+    from .validaciones import a_kilos as _a_kilos
     from .validaciones import validar_pedido as _validar_pedido_real
 except ModuleNotFoundError as error:
     if not (error.name or "").endswith("validaciones"):
         raise
     _validar_pedido_real = None
+    _a_kilos = None
 
 try:
     import importlib
@@ -55,26 +57,42 @@ def _normalizar(texto):
     return re.sub(r"\s+", " ", texto).strip()
 
 
+_UNIDAD_KILOS = re.compile(r"\s*(?:kgs?|kilos?|quilos?|kilogramos?)\.?\s*$")
+
+
+def _entero_sin_mil(texto):
+    """'6000', '6.000', '6000.0', '5000,0' -> int. '6,5' o '12.5' (no enteros) -> None.
+
+    Mismo criterio que validaciones.a_kilos: el punto solo es de miles si va en grupos de 3
+    ('6.000'); si no, es decimal. Antes se quitaban todos los puntos y comas, y '6000.0'
+    daba 60000 (auditoría, bug 3).
+    """
+    if _a_kilos is not None:
+        return _a_kilos(texto)
+    texto = texto.replace(" ", "")
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", texto):
+        texto = texto.replace(".", "")
+    return int(texto) if re.fullmatch(r"-?\d+", texto) else None
+
+
 def _parse_kilos(valor):
-    """'6000', '6.000', 6000, '6 mil' -> 6000. Devuelve None si no se entiende."""
+    """'6000', '6.000', 6000, '6 mil', '0,5 mil', '5000kg' -> int. None si no se entiende."""
     if isinstance(valor, bool):
         return None
     if isinstance(valor, (int, float)):
         return int(valor) if float(valor).is_integer() else None
-    # «0,5 mil» / «6.5 mil»: aquí la coma o el punto son decimales (sin «mil», «6.000» son miles).
-    decimal = re.fullmatch(r"\s*(\d+)[.,](\d+)\s*mil\s*(?:kg|kilos)?\s*", str(valor).lower())
-    if decimal:
-        kilos = float(f"{decimal.group(1)}.{decimal.group(2)}") * 1000
-        return int(round(kilos))
-    texto = _normalizar(valor).replace(" kg", "").replace("kilos", "").strip()
-    multiplicador = 1
-    if texto.endswith(" mil"):
-        multiplicador, texto = 1000, texto[:-4].strip()
-    texto = texto.replace(" ", "").replace(".", "")
-    texto = _NUMEROS.get(texto, texto)
-    if re.fullmatch(r"-?\d+", texto):
-        return int(texto) * multiplicador
-    return None
+    texto = _UNIDAD_KILOS.sub("", str(valor).strip().lower()).strip()
+    mil = re.fullmatch(r"(.*?)\s*mil", texto)
+    if mil:
+        # «6 mil», «seis mil», «0,5 mil», «mil»: aquí la coma o el punto son decimales.
+        cifra = mil.group(1).strip() or "1"
+        cifra = _NUMEROS.get(_normalizar(cifra), cifra)
+        decimal = re.fullmatch(r"(\d+)(?:[.,](\d+))?", cifra)
+        if not decimal:
+            return None
+        return int(round(float(f"{decimal.group(1)}.{decimal.group(2) or 0}") * 1000))
+    texto = _NUMEROS.get(_normalizar(texto), texto)
+    return _entero_sin_mil(texto)
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +166,7 @@ class _StubMatching:
     resolver_granja = staticmethod(_stub_resolver_granja)
     resolver_pienso = staticmethod(_stub_resolver_pienso)
     resolver_silo = staticmethod(_stub_resolver_silo)
+    indice_ordinal = staticmethod(lambda texto, n: None)
 
 
 _matching = _matching_real or _StubMatching
@@ -172,6 +191,7 @@ class PedidoPiensoAgent:
         "PP_INFO_SILOS",
         "PP_INFO_PROGRAM",
         "PP_INFO_PEDIDO",
+        "PP_INFO_PIENSOS",  # opcional 1: «consultar granjas, piensos, silos y programas»
     }
     VALID_STATES = {
         "PP_WAITING_REQUEST",
@@ -182,6 +202,7 @@ class PedidoPiensoAgent:
         "PP_INFO_SILOS",
         "PP_INFO_PROGRAM",
         "PP_INFO_PEDIDO",
+        "PP_INFO_PIENSOS",
         "PP_EXIT",
     }
 
@@ -197,6 +218,7 @@ class PedidoPiensoAgent:
 
         self.accion = None  # "exit" | "info" | "create" | None, lo decide validateResponse
         self._cache = {}
+        self._pendiente_prev = None  # pregunta de candidatos del mensaje anterior
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -364,6 +386,30 @@ class PedidoPiensoAgent:
         dudas = {"no", "nop", "espera", "esperate", "cambia", "corrige", "todavia"}
         return bool(palabras & dudas) or any(f in texto for f in ("un momento", "un segundo", "aun no"))
 
+    def _menciona_salir(self):
+        """Hay una palabra de salir en la frase («no, déjalo», «no quiero nada»)."""
+        texto = _normalizar(self.userMessageText)
+        return bool(set(texto.split()) & _PALABRAS_SALIR) or any(
+            f in texto for f in ("no quiero nada", "no quiero ningun", "no hace falta", "nada mas")
+        )
+
+    def _pide_piensos(self):
+        """«¿Qué piensos hay?», «qué piensos puedo pedir»: consulta, no captura (opcional 1)."""
+        texto = _normalizar(self.userMessageText)
+        return bool(re.search(
+            r"\b(?:que|cuales|cuantos) (?:son los )?piensos\b"
+            r"|\bpiensos (?:hay|puedo|tienes|tengo|disponibles|admite|valen|se pueden)\b"
+            r"|\b(?:lista|listado) de piensos\b",
+            texto,
+        ))
+
+    def _pedido_prev(self):
+        """Pedido del estado anterior (ya con códigos oficiales), o None."""
+        pedidos = self._prev_parms().get("Pedido")
+        if isinstance(pedidos, list) and pedidos and isinstance(pedidos[0], dict):
+            return self._normalizar_pedido(pedidos[0])
+        return None
+
     def _prev_parms(self):
         parms = self.prevState.get("ModelParms")
         return parms if isinstance(parms, dict) else {}
@@ -386,13 +432,28 @@ class PedidoPiensoAgent:
         if isinstance(creados, list) and creados:
             model_parms["PedidosCreados"] = creados
 
-        # Regla 10: salir en cualquier momento.
-        if estado_llm in self.EXIT_STATES or self._usuario_quiere_salir():
+        # Regla 10: salir en cualquier momento. El LLM a veces propone PP_EXIT ante un simple
+        # «no» al resumen: eso es corregir, no salir (decisión de la PR #13, igual que en
+        # Recordatorios). Con un «no» solo se sale si además dice «déjalo», «cancela»…
+        llm_sale = estado_llm in self.EXIT_STATES and (
+            not self._usuario_niega() or self._menciona_salir()
+        )
+        if llm_sale or self._usuario_quiere_salir():
             model_parms["Estado"] = "PP_EXIT"
             self.accion = "exit"
             return
+        if estado_llm in self.EXIT_STATES:
+            # Salida ignorada: también su mensaje («Hasta luego») y, si el LLM vació el
+            # pedido al «salir», se recupera el que había.
+            estado_llm = model_parms["Estado"] = "PP_CAPTURE"
+            self.set_message("", "")
+            if not any(self._tiene_datos(p) for p in model_parms["Pedido"]):
+                previo = self._pedido_prev()
+                model_parms["Pedido"] = [previo] if previo else []
 
         # Consultas informativas: no tocan el pedido.
+        if estado_llm not in self.INFO_STATES and self._pide_piensos():
+            estado_llm = model_parms["Estado"] = "PP_INFO_PIENSOS"
         if estado_llm in self.INFO_STATES:
             self.accion = "info"
             return
@@ -418,7 +479,7 @@ class PedidoPiensoAgent:
 
         # Regla 1: una sola granja por pedido.
         if len(pedidos) > 1:
-            granjas = {p["Granja"] for p in pedidos if p["Granja"]}
+            granjas = {self._codigo_granja(p["Granja"]) for p in pedidos if p["Granja"]}
             if len(granjas) > 1:
                 model_parms["Estado"] = "PP_CAPTURE"
                 self.set_message(
@@ -426,13 +487,29 @@ class PedidoPiensoAgent:
                     "Solo una granja por pedido. ¿Cuál?",
                 )
                 return
-            base = pedidos[0]
-            for otro in pedidos[1:]:
-                base["Lineas"].extend(otro["Lineas"])
+            # Se juntan en el que tiene la granja (antes era siempre el primero y, si ese no
+            # la tenía, se perdía: auditoría, bug 13). Los campos vacíos se toman de los otros.
+            base = next((p for p in pedidos if p["Granja"]), pedidos[0])
+            por_pienso = {linea["Pienso"]: linea for linea in base["Lineas"] if linea["Pienso"]}
+            for otro in pedidos:
+                if otro is base:
+                    continue
+                for linea in otro["Lineas"]:
+                    mismo = por_pienso.get(linea["Pienso"]) if linea["Pienso"] else None
+                    if mismo is not None:
+                        mismo["LineasPienso"].extend(linea["LineasPienso"])
+                    else:
+                        base["Lineas"].append(linea)
+                        if linea["Pienso"]:
+                            por_pienso[linea["Pienso"]] = linea
+                for campo in ("FechaPedido", "LoteGranja", "Observaciones"):
+                    if not base[campo] and otro[campo]:
+                        base[campo] = otro[campo]
             model_parms["Pedido"] = pedidos = [base]
 
         pedido = pedidos[0]
         pendiente_prev = prev.get("Pendiente") if isinstance(prev.get("Pendiente"), dict) else None
+        self._pendiente_prev = pendiente_prev
 
         try:
             pedido = self._preparar_pedido(pedido)
@@ -468,7 +545,9 @@ class PedidoPiensoAgent:
             # Si cambió algo, se revalida abajo y se enseña un resumen nuevo.
 
         # Captura / corrección: validar y, si está bien, enseñar el resumen.
-        if pendiente_prev and pendiente_prev.get("campo") == "LoteGranja":
+        # Los lotes ofrecidos eran de una granja concreta: si ha cambiado, no valen.
+        if (pendiente_prev and pendiente_prev.get("campo") == "LoteGranja"
+                and pendiente_prev.get("granja", pedido["Granja"]) == pedido["Granja"]):
             self._aplicar_eleccion_lote(pedido, pendiente_prev)
         pedido_ok = self._validar_y_preguntar(pedido, model_parms)
         if pedido_ok is None:
@@ -519,7 +598,8 @@ class PedidoPiensoAgent:
         if resultado.get("pregunta"):
             model_parms["Estado"] = "PP_CAPTURE"
             candidatos = [{"valor": str(l), "texto": f"Lote {l}"} for l in resultado.get("lotes_candidatos") or []]
-            model_parms["Pendiente"] = {"campo": "LoteGranja", "candidatos": candidatos}
+            model_parms["Pendiente"] = {"campo": "LoteGranja", "candidatos": candidatos,
+                                        "granja": normalizado.get("Granja", "")}
             self.set_message(resultado["pregunta"], resultado["pregunta"])
             return None
         if not resultado.get("ok"):
@@ -535,6 +615,11 @@ class PedidoPiensoAgent:
         validos = [c["valor"] for c in pendiente.get("candidatos") or [] if isinstance(c, dict)]
         if not validos or pedido["LoteGranja"] in validos:
             return
+        for texto in (pedido["LoteGranja"], self.userMessageText):
+            indice = _matching.indice_ordinal(texto, len(validos))
+            if indice is not None:
+                pedido["LoteGranja"] = validos[indice]
+                return
         res = _stub_resolver(pedido["LoteGranja"] or self.userMessageText, [(v, "") for v in validos])
         if res["estado"] != "ok":
             res = _stub_resolver(self.userMessageText, [(v, "") for v in validos])
@@ -545,13 +630,54 @@ class PedidoPiensoAgent:
     # Matching + datos que faltan (antes de las reglas de negocio)
     # ------------------------------------------------------------------
 
-    def _resolver(self, tipo, texto, opciones, campo, pregunta_ninguno):
+    @staticmethod
+    def _matchear(tipo, texto, opciones):
         if tipo == "granja":
-            res = _matching.resolver_granja(texto, opciones)
-        elif tipo == "pienso":
-            res = _matching.resolver_pienso(texto, opciones)
-        else:
-            res = _matching.resolver_silo(texto, opciones)
+            return _matching.resolver_granja(texto, opciones)
+        if tipo == "pienso":
+            return _matching.resolver_pienso(texto, opciones)
+        return _matching.resolver_silo(texto, opciones)
+
+    def _elegir_de_pendiente(self, tipo, texto, opciones, campo):
+        """Si en el mensaje anterior se preguntó «¿Qué granja: A o B?», la respuesta se busca
+        primero entre esos candidatos. «La segunda» es el 2.º candidato, no la granja 0002
+        ni el pienso CL-02 (auditoría, bug 7). Devuelve el código o None."""
+        pendiente = self._pendiente_prev
+        if not pendiente or pendiente.get("campo") != campo:
+            return None
+        candidatos = [str(c.get("valor")) for c in pendiente.get("candidatos") or []
+                      if isinstance(c, dict) and c.get("valor") not in (None, "")]
+        if not candidatos:
+            return None
+        if texto in candidatos:
+            return texto
+        for frase in (texto, self.userMessageText):
+            indice = _matching.indice_ordinal(frase, len(candidatos))
+            if indice is not None:
+                return candidatos[indice]
+        clave = {"granja": "Granja", "pienso": "Pienso", "silo": "Silo"}[tipo]
+        entre = [o for o in opciones if str(o.get(clave, "")).strip() in candidatos]
+        res = self._matchear(tipo, texto, entre) if entre else None
+        if res and res.get("estado") == "ok" and res.get("valor") not in (None, ""):
+            return str(res["valor"])
+        return None
+
+    def _codigo_granja(self, texto):
+        """Código oficial si el texto se reconoce sin dudas; si no, el texto normalizado."""
+        try:
+            res = _matching.resolver_granja(texto, self._farms())
+        except Exception:
+            res = None
+        if res and res.get("estado") == "ok" and res.get("valor"):
+            return str(res["valor"])
+        return _normalizar(texto)
+
+    def _resolver(self, tipo, texto, opciones, campo, pregunta_ninguno):
+        elegido = self._elegir_de_pendiente(tipo, texto, opciones, campo)
+        if elegido:
+            self._log("matching %s %r -> %s (candidato pendiente)", tipo, texto, elegido)
+            return elegido
+        res = self._matchear(tipo, texto, opciones)
         self._log("matching %s %r -> %s", tipo, texto, res)
         estado = (res or {}).get("estado")
         if estado == "ok" and res.get("valor") not in (None, ""):
@@ -584,6 +710,16 @@ class PedidoPiensoAgent:
             if not falta.pendiente:
                 pedido["Granja"] = ""
             raise
+
+        # Regla 4: el lote es de una granja. Si la granja ha cambiado y el lote es el que se
+        # arrastra del mensaje anterior, se olvida: si no, la 0002 (dos lotes activos) se
+        # quedaba con el 03 de la 0001 sin preguntar (auditoría, bug 1). Si el usuario dice
+        # un lote en este mismo mensaje, se respeta.
+        previo = self._pedido_prev()
+        if (previo and previo["Granja"] and previo["Granja"] != pedido["Granja"]
+                and pedido["LoteGranja"] == previo["LoteGranja"]
+                and "lote" not in _normalizar(self.userMessageText).split()):
+            pedido["LoteGranja"] = ""
 
         # Granja dada de baja: se dice ya, antes de pedir el pienso (la validación de Samuel
         # también lo comprueba al final).
@@ -624,6 +760,19 @@ class PedidoPiensoAgent:
                     "¿Cuántos kilos y en qué silo?",
                 )
             for j, lp in enumerate(linea["LineasPienso"]):
+                # El silo se comprueba antes que los kilos: «silo 7» en una granja de 2 silos
+                # se rechaza ya, no un mensaje después (lo vio Luca en el reloj).
+                if lp["Silo"]:
+                    silo_texto = lp["Silo"]
+                    try:
+                        lp["Silo"] = self._resolver(
+                            "silo", silo_texto, silos, f"Lineas[{i}].LineasPienso[{j}].Silo",
+                            f'La granja no tiene el silo "{silo_texto}". ¿Cuál es?',
+                        )
+                    except _PedidoNoListo as falta:
+                        if not falta.pendiente:
+                            lp["Silo"] = ""
+                        raise
                 kilos = _parse_kilos(lp["Kilos"])
                 if kilos is None:
                     raise _PedidoNoListo(
@@ -639,16 +788,6 @@ class PedidoPiensoAgent:
                     raise _PedidoNoListo(
                         f"¿En qué silo van los {kilos} kg de {linea['Pienso']}?", "¿En qué silo?",
                     )
-                silo_texto = lp["Silo"]
-                try:
-                    lp["Silo"] = self._resolver(
-                        "silo", silo_texto, silos, f"Lineas[{i}].LineasPienso[{j}].Silo",
-                        f'La granja no tiene el silo "{silo_texto}". ¿Cuál es?',
-                    )
-                except _PedidoNoListo as falta:
-                    if not falta.pendiente:
-                        lp["Silo"] = ""
-                    raise
 
         try:
             pedido["FechaPedido"] = self._fecha_entrega(pedido["FechaPedido"])
@@ -906,11 +1045,33 @@ class PedidoPiensoAgent:
         model_parms["Validado"] = "No"
         pedidos = model_parms.get("Pedido") or []
         pedido = pedidos[0] if pedidos else None
-        # Después de la consulta se sigue donde estaba: con pedido a medias, capturando.
-        model_parms["Estado"] = "PP_CAPTURE" if pedido and self._tiene_datos(pedido) else "PP_WAITING_REQUEST"
+        previo = self._pedido_prev()
+        # Granja por la que pregunta: la que acaba de decir (el LLM la pone en el pedido) o la
+        # del pedido en curso.
+        # (Copia del previo: _granja_de_consulta escribe en él y el pedido en curso no se toca.)
+        fuente = pedido if pedido and pedido.get("Granja") else copy.deepcopy(previo)
+        if previo and self._tiene_datos(previo):
+            # La consulta no cambia el pedido en curso: preguntar por los silos de la granja 9
+            # a mitad de un pedido de la 0001 dejaba el pedido en la 0009 (auditoría, bug 2).
+            model_parms["Pedido"] = [previo]
+            model_parms["Estado"] = "PP_CAPTURE"
+        else:
+            # Después de la consulta se sigue donde estaba: con pedido a medias, capturando.
+            model_parms["Estado"] = "PP_CAPTURE" if pedido and self._tiene_datos(pedido) else "PP_WAITING_REQUEST"
 
         try:
-            if estado == "PP_INFO_FARMS":
+            if estado == "PP_INFO_PIENSOS":
+                piensos = self._brain("get_piensos").get("piensos") or []
+                codigo = self._granja_de_consulta(fuente)
+                if codigo:
+                    farm = self._farm(codigo) or {"Granja": codigo, "Nombre": codigo}
+                    programa = self._brain("get_farm_program", codigo).get("program") or {}
+                    self.set_message(opcionales.piensos_de_granja(farm, programa, piensos),
+                                     f"Te muestro los piensos de {self._nombre_granja(codigo)}.")
+                else:
+                    self.set_message(f"Piensos: {opcionales.listar_piensos(piensos)}.",
+                                     "Te muestro los piensos en pantalla.")
+            elif estado == "PP_INFO_FARMS":
                 granjas = self._brain("get_farms", True).get("farms") or []
                 self.set_message(f"Granjas: {opcionales.listar_granjas(granjas)}.",
                                  "Te muestro las granjas en pantalla.")
@@ -928,7 +1089,7 @@ class PedidoPiensoAgent:
                     self.set_message("Aún no hay un pedido completo. ¿Para qué granja es?",
                                      "Aún no hay pedido. ¿Para qué granja?")
             else:  # PP_INFO_SILOS / PP_INFO_PROGRAM: hacen falta los datos de una granja
-                codigo = self._granja_de_consulta(pedido)
+                codigo = self._granja_de_consulta(fuente)
                 if not codigo:
                     self.set_message("¿De qué granja?", "¿De qué granja?")
                     return
@@ -952,13 +1113,23 @@ class PedidoPiensoAgent:
                              "No puedo consultarlo ahora.")
 
     def _granja_de_consulta(self, pedido):
-        """Código de la granja por la que pregunta (la del pedido en curso o la que acaba de decir)."""
+        """Código de la granja por la que pregunta (la que acaba de decir o la del pedido en curso)."""
+        # Primero la frase del usuario: con el LLM real, «qué silos tiene la granja 9» a mitad
+        # de un pedido de la 0002 llegaba con la 0002 en el pedido y enseñaba sus silos.
+        try:
+            dicha = _matching.resolver_granja(self.userMessageText, self._farms())
+        except Exception:
+            dicha = None
+        if dicha and dicha.get("estado") == "ok" and dicha.get("valor"):
+            if pedido is not None:
+                pedido["Granja"] = str(dicha["valor"])
+            return str(dicha["valor"])
         texto = (pedido or {}).get("Granja") or ""
         if not texto:
             return None
         codigo = self._resolver("granja", texto, self._farms(), "Granja",
                                 f'No encuentro la granja "{texto}". ¿Cuál es?')
-        pedido["Granja"] = codigo
+        pedido["Granja"] = codigo  # solo se guarda si no había pedido en curso (ver arriba)
         return codigo
 
     def createPedido(self, pedido):

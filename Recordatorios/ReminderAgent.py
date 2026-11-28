@@ -33,11 +33,19 @@ RE_CANCELAR_UNO = re.compile(
     r"\b(?:cancela|cancelar|cancelame|anula|anular|borra|borrar|quita|quitar|elimina|eliminar)\w*\b"
     r".*\b(?:recordatorio|recordatorios|alarma|aviso|numero|el de|la de|lo de)\b"
 )
+# «Cancela ESTE recordatorio» mientras se está creando uno: es no crearlo (salir), no
+# buscar uno ya creado para cancelarlo (auditoría).
+RE_ESTE_RECORDATORIO = re.compile(
+    r"\b(?:este|esta|ese|esa|el nuevo|la nueva)\s+(?:recordatorio|alarma|aviso)\b"
+)
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
+# «para» solo es duda si es la orden de parar («para», «para, no», «vale para»): en «sí, créalo
+# para mañana» es una preposición y frenaba la creación (auditoría).
 RE_DUDA = re.compile(
-    r"\b(?:no|espera|esperate|para|un momento|un segundo|todavia|aun no|mejor no|"
+    r"\b(?:no|espera|esperate|para(?=\s*$|\s+(?:para|ya|espera|no)\b)|un momento|un segundo|"
+    r"todavia|aun no|mejor no|"
     r"cambia|cambialo|cambiar|corrige|olvida)\b"
 )
 
@@ -227,6 +235,16 @@ class ReminderAgent:
         self.cancelar_confirmado = False
         if self.gestionar_cancelacion(prev_estado, llm_estado, texto):
             return
+        previo = self.prev_reminder()
+        creando = prev_estado in ("REM_CAPTURE", "REM_CONFIRM") and bool(
+            previo["Fecha"] or previo["Hora"] or previo["Texto"]
+        )
+        if creando and RE_CANCELAR_UNO.search(texto) and RE_ESTE_RECORDATORIO.search(texto):
+            # «No, cancela este recordatorio» con uno a medias: no crearlo y salir (regla 6),
+            # no listar los ya creados para cancelar otro.
+            self.set_estado("REM_EXIT")
+            self.set_message("Vale, no lo creo. Salgo de recordatorios.", "Vale, no lo creo. Hasta luego.")
+            return
         if RE_CANCELAR_UNO.search(texto):
             llm_estado = "REM_CANCEL"
 
@@ -256,6 +274,7 @@ class ReminderAgent:
         # «en 10 minutos», «dentro de 2 horas»: lo calcula el código desde ahora (no el LLM).
         # Salvo que sea parte del mensaje («mañana a las 8 que el camión llega en una hora»):
         # entonces manda la hora que el usuario dijo.
+        self.corregir_medianoche_repetida(reminder, texto)
         minutos = fechas.minutos_relativos(texto)
         if minutos is not None and self.relativo_es_parte_del_mensaje(reminder, texto):
             minutos = None
@@ -315,12 +334,33 @@ class ReminderAgent:
         # Datos nuevos, corregidos o sin confirmar todavía -> resumen y confirmación.
         pantalla, voz = self.describir(resultado["instante"], reminder)
         self.set_estado("REM_CONFIRM", validado=True)
-        if fechas.varias_horas(normalizar_frase(self.userMessageText)):
+        # Lo que es parte del aviso no cuenta como otra hora: «dar de comer a las 2 vacas».
+        frase = normalizar_frase(self.userMessageText)
+        texto_aviso = normalizar_frase(reminder["Texto"])
+        if texto_aviso:
+            frase = frase.replace(texto_aviso, " ")
+        if fechas.varias_horas(frase):
             # El agente crea uno cada vez: se avisa para que el otro no se pierda en silencio.
             aviso = "Creo uno cada vez; el otro pídemelo después."
             self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
             return
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
+
+    def corregir_medianoche_repetida(self, reminder, texto):
+        """«A las 12 de la noche» llega como 24:00 y validateReminder lo pasa al día siguiente
+        a las 00:00. Si en un mensaje posterior el LLM repite «24:00» sobre la fecha YA movida
+        (la del estado), se movería otro día (05-12 -> 06-12: auditoría). En ese caso se
+        deja la hora del estado (00:00). Si el usuario nombra un día, manda lo que diga."""
+        if not fechas.es_medianoche_fin_de_dia(reminder.get("Hora")):
+            return
+        previo = self.prev_reminder()
+        if previo["Hora"] != "00:00" or not previo["Fecha"]:
+            return
+        if fechas.dia_explicito(texto, fechas.quitar_acentos(self.userMessageText)):
+            return
+        hoy = self.ahora().date()
+        if fechas.parse_fecha(reminder.get("Fecha"), hoy) == fechas.parse_fecha(previo["Fecha"], hoy):
+            reminder["Hora"] = "00:00"
 
     @staticmethod
     def relativo_es_parte_del_mensaje(reminder, texto):
@@ -384,13 +424,22 @@ class ReminderAgent:
         """
         texto = normalizar_frase(self.userMessageText)
         pendiente = str(self.prev_parms().get("PendienteHora") or "")
-        hora_texto = fechas.hora_dicha(texto)
+        # Con una corrección («a las 2, no, a las 3 de la tarde») vale la hora corregida.
+        hora_texto, desde = fechas.hora_que_vale(texto)
+        if hora_texto is None and not pendiente:
+            # Respuesta solo con la hora a «¿A qué hora?»: «5» o «cinco» también es ambigua.
+            # Antes se aceptaba como 05:00 sin preguntar (auditoría).
+            previo = self.prev_reminder()
+            if previo["Fecha"] and not previo["Hora"]:
+                hora_texto = fechas.hora_suelta(texto)
 
         if hora_texto is not None:
             if not fechas.es_hora_ambigua(hora_texto):
                 return None  # «a las 12», «a las 21»: el LLM ya la tiene en 24h
             base = fechas.base_12h(reminder["Hora"], hora_texto)
-            franja = fechas.franja(texto, estricta=True)
+            franja = fechas.franja(texto[desde:], estricta=True) or (
+                fechas.franja(texto, estricta=True) if desde else None
+            )
             if franja:
                 reminder["Hora"] = fechas.aplicar_franja(base, franja)
                 return None
@@ -539,8 +588,18 @@ class ReminderAgent:
         resumen = self.chatGPTResponse["Message_text"].replace("\n¿Lo creo?", "")
         if duplicados:
             otro = duplicados[0]
-            cuando_otro = consultas.cuando_hablado(consultas.instante(otro), hoy)
+            instante_otro = consultas.instante(otro)
+            cuando_otro = consultas.cuando_hablado(instante_otro, hoy)
             etiqueta = consultas.etiqueta(otro)
+            if not reminder.get("Texto") and instante_otro.replace(second=0) != cuando.replace(second=0):
+                # Alarma sin texto y ese día ya hay otra, pero a OTRA hora: se avisa (decisión de
+                # Eric) sin llamarla «igual», que no lo es (auditoría). Un «sí» la crea.
+                self.set_message(
+                    f'Ojo: ya tienes "{etiqueta}" {cuando_otro} (#{otro.get("reminder_id")}), '
+                    f"a otra hora.\n{resumen}\n¿La pongo también?",
+                    f"Ojo, ya tienes otra alarma {cuando_otro}. ¿La pongo también?",
+                )
+                return
             self.set_message(
                 f'Ojo: ya tienes "{etiqueta}" {cuando_otro} (#{otro.get("reminder_id")}).\n'
                 f"{resumen}\n¿Creo otro igual?",
@@ -659,7 +718,8 @@ class ReminderAgent:
             self.set_message("No puedo consultar los recordatorios ahora.")
             return
         if not reminders:
-            self.set_message("No tienes recordatorios pendientes.")
+            self.salir_de_cancelar()
+            self.set_message("No tienes recordatorios pendientes." + self.aviso_recordatorio_a_medias())
             return
 
         texto = normalizar_frase(self.userMessageText)
@@ -693,6 +753,12 @@ class ReminderAgent:
             hablado += " " + consultas.cuando_hablado(cuando, self.ahora().date())
         self.set_message(f"¿Cancelo el {descripcion}?", f"¿Cancelo {hablado}?")
 
+    def salir_de_cancelar(self):
+        """Tras cancelar (o si no hay nada que cancelar) se vuelve a lo de antes. Si el
+        estado se quedaba en REM_CANCEL, un «el 5» posterior (un día) se tomaba como el
+        número del recordatorio a cancelar (auditoría)."""
+        self.set_estado("REM_CAPTURE" if self.aviso_recordatorio_a_medias() else "REM_WAITING_REQUEST")
+
     def cancelar_confirmado_ahora(self, parms):
         pendiente = parms.pop("PendienteCancelar", None) or {}
         self.set_estado("REM_CANCEL")
@@ -704,8 +770,11 @@ class ReminderAgent:
                 self.logger.exception("No se pudo cancelar: %s", error)
             ok = False
         if not ok:
-            self.set_message("No he podido cancelarlo.")
+            # Se sigue preguntando por el mismo: un «sí» lo vuelve a intentar.
+            parms["PendienteCancelar"] = pendiente
+            self.set_message("No he podido cancelarlo. ¿Lo intento otra vez?")
             return
+        self.salir_de_cancelar()
         self.set_message(
             f"Cancelado: {pendiente.get('desc', '#' + str(pendiente['id']))}."
             + self.aviso_recordatorio_a_medias(),
