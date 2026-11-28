@@ -47,6 +47,9 @@ CÓMO RELLENAR EL PEDIDO
   Ejemplo: "6000 de CC-31 en el silo 1 y 4000 en el silo 2" ->
   {"Pienso": "CC-31", "LineasPienso": [{"Kilos": "6000", "Silo": "1"}, {"Kilos": "4000", "Silo": "2"}]}
 - Si el usuario cambia una cantidad o un silo, modifica esa línea; no dupliques líneas.
+- Un dato suelto también se guarda, aunque falte el resto: "van en el silo 1" sin pienso ->
+  {"Pienso": "", "LineasPienso": [{"Kilos": "", "Silo": "1"}]}. Cuando después diga el pienso
+  o los kilos, rellena ESA línea en vez de crear otra.
 - Si quita un pienso o una línea, elimínala.
 - `FechaPedido`: solo si el usuario dice una fecha de entrega, en formato YYYYMMDD
   (usa la fecha actual que te dan arriba para "mañana", "el lunes", etc.; "el día 25" = día 25
