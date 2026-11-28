@@ -10,9 +10,9 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
-## 2026-11-28: Arreglos de la auditoría de bugs (ramas `hector-arreglos-*`)
+## 2026-11-28: Arreglos de la auditoría de bugs (rama `hector-arreglos-auditoria`)
 - Quién: RecklessCat55 (Héctor, vía Claude)
-- Decisión (PedidoPienso, rama `hector-arreglos-pienso`, sale de `hector`):
+- Decisión (PedidoPienso):
   - **Regla 4:** si la granja cambia y el `LoteGranja` es el que venía del mensaje anterior,
     se vacía (salvo que el usuario diga «lote» en ese mensaje). Antes la 0002 (lotes 02 y 03)
     se quedaba con el 03 de la 0001 sin preguntar. `Pendiente` de lotes guarda también la
@@ -28,8 +28,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
     («la segunda», «el último») son la posición (`matching.indice_ordinal`), no un código.
   - `_parse_kilos` usa `validaciones.a_kilos` («6000.0» = 6000, antes 60000).
     `validar_lote` acepta «3» como «03». El silo se comprueba antes que los kilos.
-- Decisión (Recordatorios, rama `hector-arreglos-recordatorios`, sale de `eric` porque toca
-  lo que Eric tiene en la PR #29): hora corregida («a las 9, no, mejor a las 10»), hora
+- Decisión (Recordatorios, encima de lo de Eric de la PR #29): hora corregida («a las 9, no, mejor a las 10»), hora
   suelta («5») pregunta mañana/tarde, medianoche repetida no suma otro día, «para» solo
   frena si es «para», tras cancelar se sale de `REM_CANCEL` (y un fallo se puede reintentar),
   «cancela este recordatorio» a medias = salir, «y cuarto» / «tres cuartos» en el tiempo
