@@ -7,7 +7,7 @@ Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba ti
 - El servidor del reloj arrancado en el PC de Luca (`python app.py` + ngrok) con `main` al día.
 - Entre prueba y prueba, si la anterior no cerró la conversación, decir **«salir»**. «Borrar
   historial» (BOOT + PWR) solo limpia la pantalla: la conversación sigue abierta en Brain y el
-  siguiente mensaje iría al mismo agente.
+  siguiente mensaje iría al mismo agente. Si Brain lo transcribe «Salud.», también sale.
 - Las marcadas con 💾 crean o cancelan algo de verdad en Brain. El resto no escribe nada.
 
 **Cómo se revisan los resultados.** Todo lo que pasa queda en `registros/` del PC de Luca: lo que
