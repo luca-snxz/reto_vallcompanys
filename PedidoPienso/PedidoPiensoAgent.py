@@ -21,6 +21,9 @@ except ModuleNotFoundError as error:
         raise
     _matching_real = None
 
+# Opcionales de Héctor: fecha de entrega, mensaje de la granja y listados para consultas.
+from . import opcionales
+
 
 # ---------------------------------------------------------------------------
 # Utilidades de texto
@@ -560,9 +563,21 @@ class PedidoPiensoAgent:
                 pedido["Granja"] = ""
             raise
 
-        if not pedido["Lineas"]:
+        # Granja dada de baja: se dice ya, antes de pedir el pienso (la validación de Samuel
+        # también lo comprueba al final).
+        farm = self._farm(pedido["Granja"])
+        if farm and farm.get("Vigente") is False:
+            codigo = pedido["Granja"]
+            pedido["Granja"] = ""
             raise _PedidoNoListo(
-                f"Granja {self._nombre_granja(pedido['Granja'])}. ¿Qué pienso quieres?",
+                f"La granja {codigo} no esta vigente. ¿Para qué granja es el pedido?",
+                "Esa granja no está vigente. ¿Cuál es?",
+            )
+
+        if not pedido["Lineas"]:
+            # Opcional 5: después de reconocer la granja, su etapa, pienso y pendiente.
+            raise _PedidoNoListo(
+                f"{self._mensaje_granja(pedido['Granja'])} ¿Qué pienso quieres?",
                 "¿Qué pienso quieres?",
             )
 
@@ -613,20 +628,48 @@ class PedidoPiensoAgent:
                         lp["Silo"] = ""
                     raise
 
-        if pedido["FechaPedido"]:
-            try:
-                datetime.strptime(pedido["FechaPedido"], "%Y%m%d")
-            except ValueError:
-                pedido["FechaPedido"] = ""
-                raise _PedidoNoListo("No entiendo la fecha de entrega. ¿Qué día?", "¿Qué día de entrega?")
-        else:
-            pedido["FechaPedido"] = self._fecha_por_defecto()
+        try:
+            pedido["FechaPedido"] = self._fecha_entrega(pedido["FechaPedido"])
+        except _PedidoNoListo:
+            pedido["FechaPedido"] = ""
+            raise
         return pedido
 
-    def _fecha_por_defecto(self):
-        # Básico permitido por las reglas: la fecha actual. El cálculo con corte a las
-        # 13:00 y días laborables es un opcional (P6).
-        return datetime.now().strftime("%Y%m%d")
+    def _fecha_entrega(self, fecha_texto):
+        """Opcional 6: fecha de entrega en YYYYMMDD.
+
+        - Sin fecha: la calcula opcionales.fecha_entrega (corte a las 13:00, días laborables).
+        - Con fecha: si ya pasó («el día 25» cuando hoy es 28), la siguiente vez que haya un día
+          25; si cae en fin de semana, al lunes (o martes si son más de las 13:00).
+        """
+        if not fecha_texto:
+            return opcionales.formato_fecha(opcionales.fecha_entrega())
+        try:
+            pedida = datetime.strptime(fecha_texto, "%Y%m%d").date()
+        except ValueError:
+            raise _PedidoNoListo("No entiendo la fecha de entrega. ¿Qué día?", "¿Qué día de entrega?")
+        if pedida < opcionales.ahora_espana().date():
+            pedida = opcionales.fecha_desde_dia(pedida.day)
+            if pedida is None:
+                raise _PedidoNoListo("Esa fecha ya ha pasado. ¿Qué día quieres la entrega?", "¿Qué día de entrega?")
+        return opcionales.formato_fecha(opcionales.ajustar_fecha(pedida))
+
+    def _farm(self, codigo):
+        for farm in self._farms():
+            if farm.get("Granja") == codigo:
+                return farm
+        return None
+
+    def _mensaje_granja(self, codigo):
+        """«Los Almendros: etapa 2, pienso CC-21, pendiente 2900 kg.» (o lo básico si falla)."""
+        farm = self._farm(codigo) or {"Granja": codigo, "Nombre": codigo}
+        try:
+            programa = self._brain("get_farm_program", codigo).get("program") or {}
+            return opcionales.mensaje_granja(farm, programa)
+        except Exception:
+            if self.logger:
+                self.logger.exception("[PedidoPienso] No se pudo preparar el mensaje de la granja")
+            return f"Granja {farm.get('Nombre') or codigo}."
 
     @staticmethod
     def _canon(pedido):
@@ -731,19 +774,65 @@ class PedidoPiensoAgent:
         return _validar_pedido(copy.deepcopy(pedido), self.brain_api)
 
     def handle_info_state(self, estado):
+        """Opcional 1: consultas. Solo leen de Brain; nunca crean ni cambian el pedido."""
         model_parms = self.chatGPTResponse["ModelParms"]
         model_parms["Validado"] = "No"
-        model_parms["Estado"] = "PP_CAPTURE"
+        pedidos = model_parms.get("Pedido") or []
+        pedido = pedidos[0] if pedidos else None
+        # Después de la consulta se sigue donde estaba: con pedido a medias, capturando.
+        model_parms["Estado"] = "PP_CAPTURE" if pedido and self._tiene_datos(pedido) else "PP_WAITING_REQUEST"
 
-        # TODO participantes:
-        # Implementar aqui las consultas informativas opcionales:
-        # - PP_INFO_FARMS
-        # - PP_INFO_SILOS
-        # - PP_INFO_PROGRAM
-        # - PP_INFO_PEDIDO
-        self.set_message(
-            f"Consulta informativa {estado} no implementada todavia."
-        )
+        try:
+            if estado == "PP_INFO_FARMS":
+                granjas = self._brain("get_farms", True).get("farms") or []
+                self.set_message(f"Granjas: {opcionales.listar_granjas(granjas)}.",
+                                 "Te muestro las granjas en pantalla.")
+            elif estado == "PP_INFO_PEDIDO":
+                validado = self._prev_parms().get("PedidoValidado")
+                if isinstance(validado, dict) and self._texto(self._prev_parms().get("Estado")) == "PP_CONFIRM":
+                    # Se vuelve a enseñar el mismo resumen: seguimos esperando su «sí».
+                    model_parms["Pedido"] = [validado]
+                    model_parms["PedidoValidado"] = validado
+                    model_parms["Estado"] = "PP_CONFIRM"
+                    model_parms["Validado"] = "Si"
+                    texto, voz = self._resumen(validado)
+                    self.set_message(texto, voz)
+                else:
+                    self.set_message("Aún no hay un pedido completo. ¿Para qué granja es?",
+                                     "Aún no hay pedido. ¿Para qué granja?")
+            else:  # PP_INFO_SILOS / PP_INFO_PROGRAM: hacen falta los datos de una granja
+                codigo = self._granja_de_consulta(pedido)
+                if not codigo:
+                    self.set_message("¿De qué granja?", "¿De qué granja?")
+                    return
+                nombre = self._nombre_granja(codigo)
+                if estado == "PP_INFO_SILOS":
+                    silos = self._brain("get_farm_silos", codigo).get("silos") or []
+                    self.set_message(f"Silos de {nombre}: {opcionales.listar_silos(silos)}.",
+                                     f"Te muestro los silos de {nombre}.")
+                else:
+                    programa = self._brain("get_farm_program", codigo).get("program") or {}
+                    self.set_message(
+                        f"{self._mensaje_granja(codigo)} {opcionales.listar_programa(programa)}.",
+                        f"Te muestro el programa de {nombre}.",
+                    )
+        except _PedidoNoListo as falta:
+            self.set_message(falta.texto, falta.voz)
+        except Exception:
+            if self.logger:
+                self.logger.exception("[PedidoPienso] Error en la consulta %s", estado)
+            self.set_message("No puedo consultar los datos ahora. Prueba otra vez.",
+                             "No puedo consultarlo ahora.")
+
+    def _granja_de_consulta(self, pedido):
+        """Código de la granja por la que pregunta (la del pedido en curso o la que acaba de decir)."""
+        texto = (pedido or {}).get("Granja") or ""
+        if not texto:
+            return None
+        codigo = self._resolver("granja", texto, self._farms(), "Granja",
+                                f'No encuentro la granja "{texto}". ¿Cuál es?')
+        pedido["Granja"] = codigo
+        return codigo
 
     def createPedido(self, pedido):
         """Aplana Lineas -> lines y crea el pedido en Brain. Lanza excepción si falla."""
