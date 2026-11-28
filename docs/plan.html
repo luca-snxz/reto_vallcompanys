@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan del reto</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE: directo, de equipo; resumen de un plan que aún está por decidir.
+   IDEA: un plano de metro. Cada bloque de trabajo es una estación y cada agente una línea.
+   PICTURE: el plano de líneas (Pienso, Recordatorios, Transversal) en la cabecera verde.
+   COLOUR and TYPE: verde profundo #00463c, lima #e6f5c8, coral #ff6f59 para lo pendiente; Inter Tight + Inter.
+   LAYOUT: cabecera con plano y cifras, después bandas blancas: bloques, reparto, decisiones, ideas. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#14201c,#e6ece9);--muted:light-dark(#5b6762,#97a39e);
+  --line:light-dark(#dde4e1,#25302c);--card:light-dark(#f4f7f5,#161e1b);
+  --green:#00463c;--lime:#e6f5c8;--coral:#ff6f59;
+  --pienso:light-dark(#0a7a5c,#3fc79b);--rem:light-dark(#2f5fd0,#7aa2ff);--tr:light-dark(#8a5a00,#e0b04f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:8px}
+h3{font-size:18px}
+p{margin:0}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{color:var(--muted);max-width:68ch;margin-bottom:24px}
+.scroll{overflow-x:auto;display:flex;gap:6px}
+
+/* cabecera */
+.hero{background:var(--green);color:#fff}
+.hero .lead{color:var(--lime)}
+.hero .lead{margin-top:12px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin:22px 0 30px;padding-top:18px;border-top:1px solid rgba(230,245,200,.3)}
+.figs div{font-size:14px;color:var(--lime)}
+.figs b{display:block;font:700 clamp(28px,4vw,40px)/1 "Inter Tight",sans-serif;color:#fff}
+.figs .warn b{color:var(--coral)}
+
+/* plano de metro */
+.map{display:grid;gap:22px;background:rgba(0,0,0,.18);border-radius:14px;padding:22px clamp(14px,3vw,28px)}
+.mline{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center}
+.mname{font:600 14px/1.2 "Inter Tight",sans-serif;color:var(--lime)}
+.mname small{display:block;font:400 12px Inter,sans-serif;opacity:.8}
+.stops{position:relative;display:flex;justify-content:space-between;gap:6px}
+.stops::before{content:"";position:absolute;left:12px;right:12px;top:12px;height:6px;border-radius:3px;background:var(--c)}
+.stop{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;text-align:center;font-size:12px;color:#fff}
+.dot{width:30px;height:30px;border-radius:50%;background:#fff;border:6px solid var(--c);display:grid;place-items:center;font:700 10px "Inter Tight",sans-serif;color:var(--green)}
+.stop.op .dot{background:var(--green);color:#fff;border-style:dotted}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:13px;color:var(--lime);margin-top:12px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--lime);vertical-align:-2px;margin-right:6px}
+.legend i.o{background:transparent;border-style:dotted}
+
+/* bloques */
+.weight{display:flex;height:34px;border-radius:8px;overflow:hidden;margin:6px 0 8px;font:600 13px Inter,sans-serif;color:#fff}
+.weight span{display:flex;align-items:center;padding:0 12px;white-space:nowrap}
+.wcap{font-size:13px;color:var(--muted);margin-bottom:28px}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+.group h3{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.group h3::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--c)}
+.blk{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 12px;padding:12px 0;border-top:1px solid var(--line)}
+.blk .id{font:700 15px "Inter Tight",sans-serif;color:var(--c)}
+.blk b{font-weight:600}
+.blk p{grid-column:2;font-size:14px;color:var(--muted)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--muted);margin-left:4px;white-space:nowrap}
+.tag.hot{border-color:var(--coral);color:var(--coral)}
+
+/* reparto */
+.alt{background:var(--card)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.opt{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:18px}
+.opt h3{margin-bottom:4px}
+.opt .why{font-size:14px;color:var(--muted);margin-bottom:14px}
+.seat{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;align-items:start;padding:8px 0;border-top:1px dashed var(--line);font-size:14px}
+.seat i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:700 13px "Inter Tight",sans-serif;font-style:normal;color:#fff;background:var(--c)}
+.phase{font-weight:600;font-size:13px;color:var(--muted);margin-top:4px}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-top:22px}
+.q{border-left:4px solid var(--coral);padding:4px 0 4px 12px;font-size:15px}
+
+/* decisiones */
+.decs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.dec{border:1px solid var(--line);border-radius:12px;padding:16px}
+.dec .st{font-size:12px;font-weight:600;color:var(--coral);margin-bottom:6px}
+.dec h3{font-size:17px;margin-bottom:6px}
+.dec p{font-size:14px;color:var(--muted)}
+.dec code{font-size:12.5px;background:var(--card);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+
+/* equipo e ideas */
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:32px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:600}
+td.pend{color:var(--coral);font-weight:500}
+ul.list{margin:0;padding:0;list-style:none}
+ul.list li{padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+ul.list li:first-child{border-top:0}
+.foot{font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
+code{overflow-wrap:anywhere}
+
+@media(max-width:700px){
+  .mline{grid-template-columns:1fr;gap:10px}
+  .stops{flex-direction:column;align-items:flex-start;gap:12px}
+  .stops::before{left:12px;right:auto;top:12px;bottom:12px;width:6px;height:auto}
+  .stop{flex-direction:row;text-align:left;font-size:13px}
+}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.dot{animation:pop .5s ease-out both}@keyframes pop{from{transform:scale(.4);opacity:0}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <h1>Plan del reto: falta decidir quién hace qué</h1>
+    <p class="lead">Resumen visual de <code>docs/PLAN.md</code>. Todo lo que hay aquí son propuestas, no decisiones. Lo que se decida se apunta en <code>docs/DECISIONS.md</code> y en la tabla de equipo de <code>CLAUDE.md</code>.</p>
+    <div class="figs">
+      <div><b>13</b>bloques de trabajo</div>
+      <div><b>~75 %</b>de la dificultad está en PedidoPienso</div>
+      <div><b>3</b>opciones de reparto</div>
+      <div class="warn"><b>6</b>decisiones de diseño pendientes</div>
+    </div>
+    <div class="map" id="map" aria-label="Plano de bloques por línea"></div>
+    <div class="legend"><span><i></i>Obligatorio</span><span><i class="o"></i>Opcional o de desempate</span><span>El orden sigue las notas del plan: T1 y T2 primero, opcionales al final.</span></div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Los bloques de trabajo</h2>
+    <p class="lead">Lo que hay que construir, partido en piezas que se pueden repartir. Los números de regla son los de <code>REGLAS_*.md</code>.</p>
+    <div class="weight" aria-label="Peso de cada agente">
+      <span style="width:75%;background:var(--pienso)">PedidoPienso ~75 %</span>
+      <span style="width:25%;background:var(--rem)">Recordatorios</span>
+    </div>
+    <p class="wcap">Recordatorios es mucho más pequeño: todo lo obligatorio cabe en una persona.</p>
+    <div class="groups" id="groups"></div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <h2>Tres formas de repartirnos</h2>
+    <p class="lead">Elegid una, mezcladlas o inventad otra. Cada círculo es una persona.</p>
+    <div class="opts" id="opts"></div>
+    <h3 style="margin-top:32px">Antes de elegir, responded esto</h3>
+    <div class="qs">
+      <div class="q">¿Quién tiene más experiencia con Python? ¿Y con LLMs o prompts? ¿Y con Arduino?</div>
+      <div class="q">¿Quién tendrá el reloj y el <code>app.py</code> «oficial» conectado a ngrok?</div>
+      <div class="q">¿Cada cuánto juntamos todo en <code>main</code> y probamos con el reloj? Propuesta: cada 1-2 h.</div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Seis decisiones que afectan a todos</h2>
+    <p class="lead">Hay que tomarlas pronto: cambian cómo encajan los bloques entre sí.</p>
+    <div class="decs" id="decs"></div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap two">
+    <div>
+      <h2>Equipo</h2>
+      <p class="lead">Cada uno trabaja en su rama y escribe solo en su log.</p>
+      <table class="stack">
+        <thead><tr><th>Persona</th><th>Rama</th><th>Área</th></tr></thead>
+        <tbody id="team"></tbody>
+      </table>
+    </div>
+    <div>
+      <h2>Ideas para destacar</h2>
+      <p class="lead">Solo cuentan como desempate. Apuntad más y luego votamos.</p>
+      <ul class="list">
+        <li>Resumen del pedido muy corto en pantalla y otro aún más corto para la voz.</li>
+        <li>«Lo de siempre»: repetir el último pedido de una granja.</li>
+        <li>Recordatorios recurrentes («todos los días a las 8») creados como varios recordatorios.</li>
+        <li>Interfaz del reloj: iconos o colores según el agente activo y una pantalla de confirmación más clara.</li>
+      </ul>
+      <h3 style="margin:28px 0 8px">Dudas para la organización</h3>
+      <ul class="list">
+        <li>Nuestro repo no es un fork de la plantilla, y las bases piden entregar un fork público. ¿Vale un repo público normal, o creamos un fork al final y subimos ahí el trabajo?</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer class="band foot">
+  <div class="wrap">Resumen de <code>docs/PLAN.md</code> y <code>docs/DECISIONS.md</code> a 28-11-2026. Si cambia el plan, manda el <code>.md</code>.</div>
+</footer>
+
+<script>
+{
+const lines=[
+  {n:'PedidoPienso',s:'~75 % del trabajo',c:'var(--pienso)',stops:[['T2','Datos reales'],['P1','Prompt y estados'],['P2','Matching'],['P3','Granja, lote, silos'],['P4','Programa'],['P5','Crear pedido'],['P6','Opcionales',1]]},
+  {n:'Recordatorios',s:'cabe en una persona',c:'var(--rem)',stops:[['R1','Todo lo obligatorio'],['R2','Opcionales',1]]},
+  {n:'Transversal',s:'para todo el equipo',c:'var(--tr)',stops:[['T1','Banco de pruebas'],['T3','Tests'],['T4','Reloj',1],['T5','Demo']]}
+];
+document.getElementById('map').innerHTML=lines.map(l=>`<div class="mline" style="--c:${l.c}"><div class="mname">${l.n}<small>${l.s}</small></div><div class="stops">${l.stops.map((s,i)=>`<div class="stop${s[2]?' op':''}"><span class="dot" style="animation-delay:${i*.06}s">${s[0]}</span><span>${s[1]}</span></div>`).join('')}</div></div>`).join('');
+
+const groups=[
+  {t:'Agente PedidoPienso',c:'var(--pienso)',b:[
+    ['P1','Prompt + máquina de estados','Es el esqueleto que conecta todo lo demás. PedidoPiensoPrompt.py, validateResponse, processResponse.','Reglas 1, 2, 9, 10'],
+    ['P2','Matching de granja, pienso y silo','Pasa lo que dice la voz a código oficial («silo dos» → 2). Independiente del resto: entra texto, sale un código o una lista de candidatos.','Regla 7'],
+    ['P3','Validación de granja, lote y silos','Llamadas a get_farm, get_farm_lots y get_farm_silos. Capacidad sumando líneas y kilos totales.','Reglas 3, 4, 5, 8'],
+    ['P4','Validación del programa MADRES / ENGORDE','La parte más delicada: etapa actual, mínimos y máximos, medicados en la última etapa. Ideal con tests unitarios.','Regla 6',1],
+    ['P5','Crear el pedido y mensajes de resumen','createPedido; aplanar Lineas → lines.','Regla 9'],
+    ['P6','Opcionales','Consultas PP_INFO_*, dividir pedidos de más de 27000 kg, fecha de entrega, info de la granja, piensos secundarios. Solo cuando todo lo obligatorio funcione.','Desempate']]},
+  {t:'Agente Recordatorios',c:'var(--rem)',b:[
+    ['R1','Prompt, estados, validación y creación','Fecha, hora, que sea en el futuro y tono. Es todo lo obligatorio.','Reglas 1-6'],
+    ['R2','Opcionales','Listar, cancelar y lenguaje natural («en 10 minutos», «mañana a las 9»).','Desempate']]},
+  {t:'Transversal',c:'var(--tr)',b:[
+    ['T1','Banco de pruebas sin reloj','Script que hace POST a /agent simulando a Brain y guarda el previous_state. Así los 4 probamos a la vez sin pelearnos por el reloj. Muy recomendable hacerlo el primero.','Primero',1],
+    ['T2','Explorar los datos reales','Ver qué devuelven get_farms, get_piensos, programas… y guardarlo en docs/. Sin esto no se pueden diseñar bien P2 y P4.','Pronto',1],
+    ['T3','Tests','Los 6 casos del checklist de GUIA_PEDIDO_PIENSO.md y los equivalentes de Recordatorios.',''],
+    ['T4','Mejora visual del reloj','watch_ui.cpp. Requiere Arduino IDE y el reloj por USB.','Desempate'],
+    ['T5','Preparar la demo','Guion de conversación y explicación de las decisiones. Todos deben poder explicar el código.','']]}
+];
+document.getElementById('groups').innerHTML=groups.map(g=>`<div class="group" style="--c:${g.c}"><h3>${g.t}</h3>${g.b.map(b=>`<div class="blk"><span class="id">${b[0]}</span><div><b>${b[1]}</b>${b[3]?`<span class="tag${b[4]?' hot':''}">${b[3]}</span>`:''}</div><p>${b[2]}</p></div>`).join('')}</div>`).join('');
+
+const P='var(--pienso)',R='var(--rem)',T='var(--tr)';
+const opts=[
+  {t:'A · Por agente',w:'Cada persona se centra en un agente o en una pieza grande de él.',s:[[P,'PedidoPienso: P1 + P5'],[P,'PedidoPienso: P3 + P4'],[P,'P2 (matching) y después los opcionales de pienso'],[R,'Recordatorios R1 → R2, y después T1/T3 o el reloj (T4)']]},
+  {t:'B · Por capa',w:'Cada persona hace un tipo de trabajo en los dos agentes.',s:[[P,'Prompts y máquinas de estados de los dos agentes (P1, R1 sin validación)'],[R,'Matching (P2) y validación de fechas de Recordatorios'],[P,'Reglas de negocio (P3, P4) con tests'],[T,'Banco de pruebas (T1, T2, T3) → opcionales o reloj']]},
+  {t:'C · Mínimo primero, luego pulir',w:'Todos juntos hasta tener algo que funcione de punta a punta.',ph:true,s:[[T,'Todos: versión mínima de los dos agentes que funcione de punta a punta'],[P,'Cada uno se queda una regla o un opcional y la endurece con tests']]}
+];
+document.getElementById('opts').innerHTML=opts.map(o=>`<div class="opt"><h3>${o.t}</h3><p class="why">${o.w}</p>${o.s.map((s,i)=>`<div class="seat" style="--c:${s[0]}"><i>${i+1}</i><div>${o.ph?`<div class="phase">${i?'Fase 2':'Fase 1'}</div>`:''}${s[1]}</div></div>`).join('')}</div>`).join('');
+
+const decs=[
+  ['Contrato entre bloques','¿Qué devuelve validatePedido()? Por ejemplo <code>{"ok": bool, "errores": [...], "pedido_normalizado": {...}, "pregunta": str|None}</code>.'],
+  ['Quién resuelve el matching','¿El LLM solo extrae el texto tal cual («granja los olivos») y el código busca el oficial, o le pasamos al LLM las listas de Brain?'],
+  ['Dónde guardar datos entre mensajes','Candidatos pendientes, lote elegido, etapa calculada… ¿Campos extra en ModelParms? Sobreviven porque Brain guarda el agent_state.'],
+  ['Cacheo','¿Guardamos get_piensos() y get_farms() para no llamar a Brain en cada mensaje?'],
+  ['Estilo de los mensajes','Longitud máxima en pantalla, tono y cómo se leen los números en voz.'],
+  ['Dependencias','¿Añadimos jellyfish o usamos difflib, que viene con Python?']
+];
+document.getElementById('decs').innerHTML=decs.map((d,i)=>`<div class="dec"><div class="st">Pendiente · ${i+1} de 6</div><h3>${d[0]}</h3><p>${d[1]}</p></div>`).join('');
+
+const team=[['Luca','luca'],['Eric','eric'],['Héctor','hector'],['Samuel','samuel']];
+document.getElementById('team').innerHTML=team.map(t=>`<tr><td>${t[0]}</td><td><code>${t[1]}</code></td><td class="pend">Por decidir</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
