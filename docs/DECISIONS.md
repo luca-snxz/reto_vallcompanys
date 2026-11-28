@@ -34,8 +34,9 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   frena si es «para», tras cancelar se sale de `REM_CANCEL` (y un fallo se puede reintentar),
   «cancela este recordatorio» a medias = salir, «y cuarto» / «tres cuartos» en el tiempo
   relativo. Sin claves ni estados nuevos.
-- No cambiado a propósito: dos alarmas sin texto el mismo día siguen avisando de duplicado
-  (lo decidió Eric y tiene test).
+- Alarmas sin texto: otra alarma ese día a otra hora se sigue avisando (lo decidió Eric y
+  tiene test), pero el mensaje dice «a otra hora» y pregunta «¿La pongo también?» en vez de
+  «¿Creo otro igual?». A la misma hora sigue siendo duplicado.
 - Por qué: auditoría del 2026-11-28; cada bug tiene un test que falla sin el arreglo
   (`tests/test_auditoria_pienso.py`, `tests/test_auditoria_recordatorios.py`). Probado
   también con el LLM real (`tools/chat.py`, sin crear nada).
