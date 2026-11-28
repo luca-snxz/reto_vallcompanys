@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from PedidoPienso import tarjetas  # [INFO] [ELIGE] [CONFIRMA] [OK] [ERROR] (investigación UX)
 from Recordatorios import consultas, fechas
-import historial  # registro local de cada mensaje y copia en Telegram (historial.py)
+from PedidoPienso import historial  # registro local de cada mensaje y copia en Telegram (PedidoPienso/historial.py)
 
 # El día de la semana va siempre escrito: «mañana» o «el 29» se confunden; «dom 29» no.
 DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")

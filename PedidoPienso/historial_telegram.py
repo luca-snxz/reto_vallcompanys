@@ -37,7 +37,7 @@ import requests
 
 from PedidoPienso import tarjetas
 
-RAIZ = Path(__file__).resolve().parent
+RAIZ = Path(__file__).resolve().parent.parent  # raíz del repo (.env)
 API_URL = "https://api.telegram.org/bot{token}/{metodo}"
 TIMEOUT_SEGUNDOS = 5
 MAX_CARACTERES = 4000  # Telegram corta en 4096

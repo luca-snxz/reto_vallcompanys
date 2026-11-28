@@ -11,7 +11,7 @@ from unittest import mock
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
-import historial_telegram as ht  # noqa: E402
+from PedidoPienso import historial_telegram as ht  # noqa: E402
 from PedidoPienso.PedidoPiensoAgent import PedidoPiensoAgent  # noqa: E402
 from Recordatorios.ReminderAgent import ReminderAgent  # noqa: E402
 

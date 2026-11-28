@@ -1,4 +1,4 @@
-"""Historial local del reloj (historial.py) y su lector (tools/conversaciones.py). Sin red."""
+"""Historial local del reloj (PedidoPienso/historial.py) y su lector (tools/conversaciones.py). Sin red."""
 
 import json
 import sys
@@ -11,8 +11,8 @@ from unittest import mock
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
-import historial  # noqa: E402
-import historial_telegram as ht  # noqa: E402
+from PedidoPienso import historial  # noqa: E402
+from PedidoPienso import historial_telegram as ht  # noqa: E402
 from PedidoPienso.PedidoPiensoAgent import PedidoPiensoAgent  # noqa: E402
 from Recordatorios.ReminderAgent import ReminderAgent  # noqa: E402
 from tools import conversaciones  # noqa: E402

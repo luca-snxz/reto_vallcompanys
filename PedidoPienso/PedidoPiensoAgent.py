@@ -26,7 +26,7 @@ except ModuleNotFoundError as error:
 
 # Opcionales de Héctor: fecha de entrega, mensaje de la granja y listados para consultas.
 from . import opcionales
-import historial  # registro local de cada mensaje y copia en Telegram (historial.py)
+from . import historial  # registro local de cada mensaje y copia en Telegram (PedidoPienso/historial.py)
 
 # Tarjetas del reloj ([INFO], [ELIGE], [CONFIRMA], [OK], [ERROR]): investigación UX.
 from . import tarjetas

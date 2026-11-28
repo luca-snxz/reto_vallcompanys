@@ -29,9 +29,9 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-import historial_telegram
+from PedidoPienso import historial_telegram
 
-RAIZ = Path(__file__).resolve().parent
+RAIZ = Path(__file__).resolve().parent.parent  # raíz del repo
 CARPETA = RAIZ / "registros"
 
 logger = logging.getLogger("historial")

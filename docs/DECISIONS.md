@@ -1,5 +1,9 @@
 # Decisiones compartidas
 
+> **Desde el 28/11 (noche), las decisiones nuevas van en `docs/decisiones/`, un archivo por
+> decisión** (ver `docs/decisiones/README.md`). Este archivo queda como historial; sigue
+> valiendo salvo lo que una decisión nueva sustituya.
+
 Decisiones que afectan a todo el equipo (stack, estructura, APIs, formatos de datos).
 Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva que la sustituya.
 

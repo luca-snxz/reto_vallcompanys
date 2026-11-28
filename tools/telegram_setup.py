@@ -20,7 +20,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import historial_telegram as ht  # noqa: E402
+from PedidoPienso import historial_telegram as ht  # noqa: E402
 
 RUTA_ENV = ht.RAIZ / ".env"
 
