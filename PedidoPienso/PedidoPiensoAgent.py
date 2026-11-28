@@ -324,6 +324,34 @@ class PedidoPiensoAgent:
             valor = int(valor)
         return str(valor).strip()
 
+    # Frases que sí son una indicación para la entrega («que llamen antes», «urgente»...).
+    _PISTAS_OBSERVACION = re.compile(
+        r"\b(?:observaci\w*|nota|apunta\w*|anota\w*|anade|ponle|pon|di(?:le|les)|"
+        r"que (?:llame\w*|avise\w*|venga\w*|traiga\w*|deje\w*|entre\w*|pase\w*|llegue\w*|toque\w*)|"
+        r"llam\w* antes|avis\w* antes|urgente|importante|cuidado|entrega\w*|descarga\w*|"
+        r"puerta|camion\w*|chofer|conductor|transportista|horario|antes de las|despues de las|"
+        r"por la (?:manana|tarde))\b"
+    )
+
+    def _conservar_observaciones(self, pedido):
+        """A6: «te paso el plomo por whatsapp luego» (dicho a otra persona) acababa en
+        Observaciones. Si lo ÚNICO que cambia es Observaciones y la frase no suena a una
+        indicación para la entrega, se queda la de antes (como R6 en Recordatorios)."""
+        previo = self._pedido_prev()
+        if not previo or not isinstance(pedido, dict):
+            return
+        nuevo = self._normalizar_pedido(copy.deepcopy(pedido))
+        if nuevo["Observaciones"] == previo["Observaciones"]:
+            return
+        # ¿Trae algo más? (un campo vacío no cuenta: el LLM a veces no copia el lote o la fecha)
+        otro_cambio = any(nuevo[c] and nuevo[c] != previo[c] for c in ("Granja", "FechaPedido", "LoteGranja"))
+        if otro_cambio or (nuevo["Lineas"] and nuevo["Lineas"] != previo["Lineas"]):
+            return  # también cambia otra cosa: la frase habla del pedido
+        if self._PISTAS_OBSERVACION.search(_normalizar(self.userMessageText)):
+            return
+        self._log("Observaciones ignoradas (frase sin indicación de entrega): %r", nuevo["Observaciones"])
+        pedido["Observaciones"] = previo["Observaciones"]
+
     def _normalizar_pedido(self, pedido):
         if not isinstance(pedido, dict):
             pedido = {}
@@ -649,6 +677,7 @@ class PedidoPiensoAgent:
             model_parms["Pedido"] = pedidos = [base]
 
         pedido = pedidos[0]
+        self._conservar_observaciones(pedido)
         pendiente_prev = prev.get("Pendiente") if isinstance(prev.get("Pendiente"), dict) else None
         self._pendiente_prev = pendiente_prev
 

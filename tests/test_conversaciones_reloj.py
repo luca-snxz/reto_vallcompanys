@@ -233,5 +233,41 @@ class InsistenciaTest(unittest.TestCase):
         self.assertEqual(brain.creados, [])
 
 
+class ObservacionesTest(unittest.TestCase):
+    """A6 de tools/escenarios.py: una frase dicha a otra persona no es una observación."""
+
+    turno = turno
+
+    def resumen(self, brain):
+        r = self.turno(brain, "Quiero 5000 kilos de CC-21 en el silo 1 de la granja 1",
+                       "PP_CAPTURE", RESUMEN_G1)
+        self.assertEqual(parms(r)["Estado"], "PP_CONFIRM", r["reply"])
+        return r
+
+    def con_obs(self, texto):
+        p = copy.deepcopy(RESUMEN_G1)
+        p["Observaciones"] = texto
+        return p
+
+    def test_charla_no_entra(self):
+        brain = FakeBrain(granja("0001"))
+        r = self.resumen(brain)
+        r2 = self.turno(brain, "Te paso el plomo por whatsapp luego", "PP_CAPTURE",
+                        self.con_obs("Enviar el plomo por WhatsApp luego"), r["agent_state"])
+        self.assertEqual(parms(r2)["Pedido"][0]["Observaciones"], "")
+        self.assertNotIn("Obs:", r2["reply"])
+
+    def test_indicacion_de_entrega_si_entra(self):
+        for frase, obs in [("Que llamen antes de venir", "Llamar antes de venir"),
+                           ("Dile al chófer que deje el pienso en la puerta", "Dejar el pienso en la puerta"),
+                           ("Añade una observación: urgente", "Urgente")]:
+            with self.subTest(frase):
+                brain = FakeBrain(granja("0001"))
+                r = self.resumen(brain)
+                r2 = self.turno(brain, frase, "PP_CAPTURE", self.con_obs(obs), r["agent_state"])
+                self.assertEqual(parms(r2)["Pedido"][0]["Observaciones"], obs)
+                self.assertIn(f"Obs: {obs}.", r2["reply"])
+
+
 if __name__ == "__main__":
     unittest.main()
