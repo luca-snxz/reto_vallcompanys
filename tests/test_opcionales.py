@@ -3,7 +3,6 @@ import sys
 import unittest
 from datetime import date, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
@@ -24,7 +23,9 @@ def granja(cod):
 
 
 def ahora(y, m, d, h):
-    return datetime(y, m, d, h, 0, tzinfo=ZoneInfo("Europe/Madrid"))
+    # Hora local sin zona horaria, como ahora_espana() cuando no hay tzdata (Windows).
+    # Asi los tests no dependen de que exista la zona "Europe/Madrid".
+    return datetime(y, m, d, h, 0)
 
 
 class FechaTest(unittest.TestCase):
