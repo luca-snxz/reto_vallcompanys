@@ -38,6 +38,14 @@ RE_CANCELAR_UNO = re.compile(
 RE_ESTE_RECORDATORIO = re.compile(
     r"\b(?:este|esta|ese|esa|el nuevo|la nueva)\s+(?:recordatorio|alarma|aviso)\b"
 )
+# Consultar («¿qué tengo mañana?», «¿qué recordatorios hay el viernes?», «¿tengo algo hoy?»).
+# Anclada al principio: «recuérdame que tengo que regar» es crear, no consultar.
+RE_CONSULTA = re.compile(
+    r"^(?:y |oye |dime |a ver )*(?:"
+    r"(?:que|cuales|cuantos|cuantas)(?: recordatorios| alarmas| avisos)? (?:tengo|hay)|"
+    r"tengo (?:algo|algun|alguna|recordatorios|alarmas|avisos)"
+    r")\b"
+)
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
@@ -247,6 +255,9 @@ class ReminderAgent:
             return
         if RE_CANCELAR_UNO.search(texto):
             llm_estado = "REM_CANCEL"
+        elif RE_CONSULTA.search(texto):
+            # «¿Qué tengo mañana?»: el LLM a veces lo toma por un recordatorio para mañana.
+            llm_estado = "REM_INFO_LIST"
 
         # Regla 6: salir en cualquier momento.
         # El LLM a veces propone REM_EXIT ante un simple «no» («claro que no», «mejor no»).
@@ -681,20 +692,28 @@ class ReminderAgent:
         """REM_INFO_LIST: lista los pendientes. No cierra la conversación ni toca el
         recordatorio que se estuviera creando."""
         self.set_estado("REM_INFO_LIST")
+        hoy = self.ahora().date()
+        # «¿Qué tengo mañana?» / «el viernes» / «el 5 de diciembre»: solo los de ese día.
+        dia = fechas.dia_consultado(normalizar_frase(self.userMessageText), hoy)
         try:
-            reminders, resultado = self.pendientes(limit=5)
+            reminders, resultado = self.pendientes(limit=50 if dia else 5)
         except Exception as error:
             if self.logger:
                 self.logger.exception("No se pudo listar: %s", error)
             self.set_message("No puedo consultar los recordatorios ahora.")
             return
-        pantalla, voz = consultas.texto_lista(reminders, self.ahora())
         try:
             total = int(resultado.get("count") or 0)
         except (TypeError, ValueError):
             total = 0
-        if total > len(reminders):
-            pantalla += f"\n(y {total - len(reminders)} más)"
+        if dia:
+            pantalla, voz = consultas.texto_dia(reminders, dia, hoy)
+            if total > len(reminders):
+                pantalla += "\n(puede haber más)"
+        else:
+            pantalla, voz = consultas.texto_lista(reminders, self.ahora())
+            if total > len(reminders):
+                pantalla += f"\n(y {total - len(reminders)} más)"
         self.set_message(pantalla + self.aviso_recordatorio_a_medias(), voz)
 
     def handle_cancel_state(self):

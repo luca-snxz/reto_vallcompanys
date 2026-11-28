@@ -54,9 +54,14 @@ def describir_corto(reminder):
     return f"#{reminder.get('reminder_id')} {etiqueta(reminder)} {fecha}".strip()
 
 
+def hora_corta(cuando):
+    """'9' o '18:30' (para la voz)."""
+    return f"{cuando.hour}" if cuando.minute == 0 else f"{cuando.hour}:{cuando.minute:02d}"
+
+
 def cuando_hablado(cuando, hoy):
     """'mañana a las 9', 'hoy a las 18:30', 'el 5 de enero a las 9'."""
-    hora = f"{cuando.hour}" if cuando.minute == 0 else f"{cuando.hour}:{cuando.minute:02d}"
+    hora = hora_corta(cuando)
     dias = (cuando.date() - hoy).days
     if dias == 0:
         dia = "hoy"
@@ -80,6 +85,40 @@ def texto_lista(reminders, ahora):
     cuando = instante(primero)
     proximo = f"{etiqueta(primero)} {cuando_hablado(cuando, ahora.date())}" if cuando else etiqueta(primero)
     voz = f"Tienes 1: {proximo}." if n == 1 else f"Tienes {n}. El próximo, {proximo}."
+    return pantalla, voz
+
+
+DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+def nombre_dia(dia, hoy):
+    """('Mañana', 'mañana') o ('El viernes 4/12', 'el viernes 4 de diciembre')."""
+    dias = (dia - hoy).days
+    if dias == 0:
+        return "Hoy", "hoy"
+    if dias == 1:
+        return "Mañana", "mañana"
+    if dias == 2:
+        return "Pasado mañana", "pasado mañana"
+    semana = DIAS_SEMANA[dia.weekday()]
+    return f"El {semana} {dia.day}/{dia.month}", f"el {semana} {dia.day} de {MESES[dia.month - 1]}"
+
+
+def texto_dia(reminders, dia, hoy):
+    """(pantalla, voz) con los pendientes de un día concreto («¿qué tengo mañana?»)."""
+    del_dia = [r for r in ordenar(reminders) if instante(r) and instante(r).date() == dia]
+    pantalla_dia, voz_dia = nombre_dia(dia, hoy)
+    if not del_dia:
+        return f"{pantalla_dia} no tienes recordatorios.", f"{voz_dia.capitalize()} no tienes nada."
+    lineas = [f"#{r.get('reminder_id')} {etiqueta(r)} {instante(r).strftime('%H:%M')}" for r in del_dia]
+    pantalla = f"{pantalla_dia}: {len(del_dia)}\n" + "\n".join(lineas)
+    hablados = [f"{etiqueta(r)} a las {hora_corta(instante(r))}" for r in del_dia]
+    if len(hablados) == 1:
+        voz = f"{voz_dia.capitalize()} tienes {hablados[0]}."
+    elif len(hablados) <= 3:
+        voz = f"{voz_dia.capitalize()} tienes {', '.join(hablados[:-1])} y {hablados[-1]}."
+    else:
+        voz = f"{voz_dia.capitalize()} tienes {len(hablados)}. El primero, {hablados[0]}."
     return pantalla, voz
 
 

@@ -81,8 +81,9 @@ ya hay uno con el mismo texto ese día («Ojo: ya tienes "regar" mañana a las 9
 igual?») o otro a la misma hora («A las 09:00 ya suena "vacunar". ¿Lo pongo igualmente?»): por
 voz es fácil pedir lo mismo dos veces. Solo avisa; decide el usuario con su sí o su no.
 
-Además lista los recordatorios pendientes («¿qué recordatorios tengo?») y los cancela por número
-o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
+Además lista los recordatorios pendientes («¿qué recordatorios tengo?»), o solo los de un día
+(«¿qué tengo mañana?», «¿tengo algo el viernes?», «¿qué hay el 5 de diciembre?»), y los cancela
+por número o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
 encajan, pregunta cuál.
 
 En los dos agentes, «salir», «cancelar» o «terminar» cierran la conversación en cualquier

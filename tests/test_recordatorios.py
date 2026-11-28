@@ -924,5 +924,88 @@ class TestTextoParaReloj(unittest.TestCase):
         self.sin_comillas_latinas(r)
 
 
+class TestConsultarPorDia(unittest.TestCase):
+    """Mejora: «¿qué tengo mañana?» lista solo los de ese día (AHORA = sábado 28/11/2026)."""
+
+    HOY = date(2026, 11, 28)
+
+    def dia(self, frase):
+        from Recordatorios.ReminderAgent import normalizar_frase
+        return fechas.dia_consultado(normalizar_frase(frase), self.HOY)
+
+    def test_dias_que_entiende(self):
+        casos = {
+            "qué tengo hoy": date(2026, 11, 28),
+            "qué tengo esta tarde": date(2026, 11, 28),
+            "qué tengo mañana": date(2026, 11, 29),
+            "qué tengo mañana por la mañana": date(2026, 11, 29),
+            "qué tengo pasado mañana": date(2026, 11, 30),
+            "qué tengo el viernes": date(2026, 12, 4),
+            "qué tengo el sábado": date(2026, 11, 28),       # hoy es sábado
+            "qué hay el 5 de diciembre": date(2026, 12, 5),
+            "qué hay el 3 de enero": date(2027, 1, 3),
+            "qué hay el 20 de noviembre": date(2027, 11, 20),  # ya pasó: el año que viene
+            "qué tengo el día 1": date(2026, 12, 1),
+        }
+        for frase, esperado in casos.items():
+            with self.subTest(frase=frase):
+                self.assertEqual(self.dia(frase), esperado)
+
+    def test_sin_dia_es_la_lista_normal(self):
+        self.assertIsNone(self.dia("qué recordatorios tengo"))
+        self.assertIsNone(self.dia("lista mis alarmas"))
+
+    def test_manana_aunque_el_llm_lo_tome_por_un_recordatorio(self):
+        brain = FakeBrain(pendientes=[VACUNAR, ALARMA, REGAR])
+        r, brain = turno("¿Qué tengo mañana?", llm("REM_CAPTURE", fecha="29-11-2026"), None, brain)
+        self.assertEqual(estado(r), "REM_INFO_LIST")
+        self.assertEqual(r["reply"], "Mañana: 1\n#12 regar 09:00")
+        self.assertEqual(r["voice_reply"], "Mañana tienes regar a las 9.")
+        self.assertEqual(brain.listados, [{"include_closed": False, "limit": 50}])
+        self.assertEqual(brain.creados, [])
+        self.assertFalse(r["delete_conversation"])
+
+    def test_dia_de_la_semana_con_alarma_sin_texto(self):
+        r, _ = turno("qué tengo el lunes", llm("REM_INFO_LIST"), None,
+                     FakeBrain(pendientes=[REGAR, ALARMA]))
+        # El lunes 30 es pasado mañana: se dice así.
+        self.assertEqual(r["reply"], "Pasado mañana: 1\n#13 alarma 07:30")
+        self.assertEqual(r["voice_reply"], "Pasado mañana tienes alarma a las 7:30.")
+        r, _ = turno("qué tengo el martes", llm("REM_INFO_LIST"), None,
+                     FakeBrain(pendientes=[pendiente(16, "", "2026-12-01T07:30:00")]))
+        self.assertEqual(r["reply"], "El martes 1/12: 1\n#16 alarma 07:30")
+        self.assertEqual(r["voice_reply"], "El martes 1 de diciembre tienes alarma a las 7:30.")
+
+    def test_dia_sin_nada(self):
+        r, _ = turno("¿tengo algo el viernes?", llm("REM_INFO_LIST"), None,
+                     FakeBrain(pendientes=[REGAR, VACUNAR]))
+        self.assertEqual(r["reply"], "El viernes 4/12 no tienes recordatorios.")
+        self.assertEqual(r["voice_reply"], "El viernes 4 de diciembre no tienes nada.")
+
+    def test_varios_el_mismo_dia(self):
+        temprano = pendiente(16, "dar pienso", "2026-12-05T08:00:00")
+        r, _ = turno("qué hay el 5 de diciembre", llm("REM_INFO_LIST"), None,
+                     FakeBrain(pendientes=[REGAR_HUERTO, VACUNAR, temprano]))
+        self.assertEqual(r["reply"],
+                         "El sábado 5/12: 2\n#16 dar pienso 08:00\n#14 vacunar cerdas 17:00")
+        self.assertEqual(r["voice_reply"],
+                         "El sábado 5 de diciembre tienes dar pienso a las 8 y vacunar cerdas a las 17.")
+
+    def test_crear_con_que_tengo_no_es_consultar(self):
+        r, brain = turno("recuérdame que tengo que regar mañana a las 9 de la mañana",
+                         llm("REM_CAPTURE", "tengo que regar", "29-11-2026", "09:00"))
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        self.assertEqual(brain.listados[-1:], [{"include_closed": False, "limit": 50}])  # aviso de duplicados
+
+    def test_no_pierde_el_recordatorio_a_medias(self):
+        previo = llm("REM_CONFIRM", "comprar pienso", "20-08-2027", "17:00")
+        r, brain = turno("qué tengo mañana", llm("REM_CAPTURE", "comprar pienso", "29-11-2026", "17:00"),
+                         previo, FakeBrain(pendientes=[REGAR]))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Fecha"], rem["Hora"]), ("20-08-2027", "17:00"))
+        self.assertIn("sigue a medias", r["reply"])
+        self.assertEqual(brain.creados, [])
+
+
 if __name__ == "__main__":
     unittest.main()

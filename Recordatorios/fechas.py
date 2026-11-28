@@ -418,6 +418,48 @@ def dia_explicito(texto_normalizado, texto_original=""):
     )
 
 
+DIAS_SEMANA = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+RE_DIA_SEMANA = re.compile(r"\b(" + "|".join(DIAS_SEMANA) + r")\b")
+RE_ESTA_FRANJA = re.compile(r"\besta (?:manana|tarde|noche)\b")
+RE_DIA_DE_MES = re.compile(r"\b" + _DIA + r" de (?:" + "|".join(MESES_NUM) + r")\b")
+
+
+def dia_consultado(texto_normalizado, hoy=None):
+    """date del día por el que pregunta el usuario («¿qué tengo mañana?»), o None.
+
+    Entiende: hoy, esta mañana/tarde/noche, mañana, pasado mañana, un día de la semana
+    (el próximo, hoy incluido), «el 5 de diciembre» (si ya pasó, el año que viene) y
+    «el día 5» (el próximo día 5, mismo criterio que al crear).
+    """
+    hoy = hoy or date.today()
+    texto = texto_normalizado or ""
+    if RE_ESTA_FRANJA.search(texto):
+        return hoy
+    texto = RE_FRANJA_FRASE.sub(" ", texto)          # «mañana por la mañana» = mañana
+    if re.search(r"\bpasado manana\b", texto):
+        return hoy + timedelta(days=2)
+    if re.search(r"\bmanana\b", texto):
+        return hoy + timedelta(days=1)
+    if re.search(r"\bhoy\b", texto):
+        return hoy
+    m = RE_DIA_SEMANA.search(texto)
+    if m:
+        return hoy + timedelta(days=(DIAS_SEMANA.index(m.group(1)) - hoy.weekday()) % 7)
+    mes = mes_dicho(texto, hoy)
+    if mes:
+        m = RE_DIA_DE_MES.search(texto) or RE_DIA_EN_FRASE.search(texto)
+        if not m:
+            return None
+        dia = 1 if m.group(1) == "primero" else int(m.group(1))
+        fecha = _crear_fecha(hoy.year, mes, dia)
+        if fecha and fecha < hoy:
+            fecha = _crear_fecha(hoy.year + 1, mes, dia)
+        return fecha
+    dia = dia_sin_mes(texto)
+    proxima = proximo_dia(dia, hoy) if dia else None
+    return datetime.strptime(proxima, FORMATO_FECHA).date() if proxima else None
+
+
 def sumar_minutos(ahora, minutos):
     """`ahora` + `minutos`, a minuto exacto y siempre en el futuro.
     (A las 15:48:30, «en 10 minutos» -> 15:58; «en 1 minuto» -> 15:49 y no 15:48.)"""
