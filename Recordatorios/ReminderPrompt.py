@@ -55,8 +55,13 @@ Como elegir Estado (es solo una propuesta):
 - El estado previo es "REM_CONFIRM" y el usuario dice que si (si, vale, confirmo, adelante)
   sin cambiar nada -> "REM_CREATE".
 - El estado previo es "REM_CONFIRM" y el usuario corrige algo -> "REM_CAPTURE" con el dato nuevo.
-- Quiere ver sus recordatorios -> "REM_INFO_LIST".
-- Quiere anular un recordatorio YA creado ("cancela el recordatorio 12") -> "REM_CANCEL".
+- Quiere ver sus recordatorios ("que recordatorios tengo", "lista mis alarmas")
+  -> "REM_INFO_LIST". No cambies Texto, Fecha ni Hora.
+- Quiere anular un recordatorio YA creado ("cancela el recordatorio 12", "borra la alarma",
+  "cancela el de regar") -> "REM_CANCEL", con ReminderId = el numero si lo dice
+  ("doce" -> "12"), o vacio si no dice numero. No cambies Texto, Fecha ni Hora.
+- El estado previo es "REM_CANCEL" y responde un numero ("el 12") -> "REM_CANCEL" con ese
+  ReminderId. Si responde que si o que no, deja que el servidor decida (copia el estado).
 - Quiere salir, terminar, "cancelar" a secas, "nada", "adios" -> "REM_EXIT".
 
 Mensajes:
