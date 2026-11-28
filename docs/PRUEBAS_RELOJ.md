@@ -1,0 +1,141 @@
+# Pruebas por voz con el reloj
+
+Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba tiene un número
+(`P01`…). Se dicen las frases en orden, una por grabación (BOOT, hablar, BOOT).
+
+**Antes de empezar**
+- El servidor del reloj arrancado en el PC de Luca (`python app.py` + ngrok) con `main` al día.
+- Entre prueba y prueba, si la anterior no cerró la conversación, decir **«salir»**. «Borrar
+  historial» (BOOT + PWR) solo limpia la pantalla: la conversación sigue abierta en Brain y el
+  siguiente mensaje iría al mismo agente.
+- Las marcadas con 💾 crean o cancelan algo de verdad en Brain. El resto no escribe nada.
+
+**Cómo se revisan los resultados.** Todo lo que pasa queda en `registros/` del PC de Luca: lo que
+se oyó, lo que propuso el LLM, lo que decidió el código y la respuesta. Basta con apuntar el
+número de las pruebas que salgan mal (y, si se quiere, qué se esperaba). Claude lo lee con:
+
+```powershell
+python -X utf8 tools/conversaciones.py --dia AAAA-MM-DD --detalle
+python -X utf8 tools/conversaciones.py --raras      # solo donde el código corrigió al LLM
+```
+
+La copia en Telegram sirve para verlo en el móvil, pero Claude no la puede leer (un bot de
+Telegram no ve sus propios mensajes): para Claude vale el registro local.
+
+**Datos reales que usan las pruebas** (de Brain, `docs/datos/`). Qué significa cada campo (tipo,
+etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs/base_de_datos.html`.
+
+| Granja | Tipo | Detalle útil |
+|---|---|---|
+| 0001 Los Almendros | ENGORDE | Etapa 2 (CC-21). Caben 5900 kg más de CC-21 en la etapa. Silos 1: 12000, 2: 9000, 3: 10000. Un lote activo. |
+| 0002 El Robledal | ENGORDE | **Dos lotes activos** (pregunta cuál). Silos 1: 10000, 2: 14000. |
+| 0003 Can Rovira | MADRES | Silo 1 solo CM-20, silo 2 solo CM-30, silo 3 solo CM-40. |
+| 0004 La Pradera | ENGORDE | **Sin lote activo**. |
+| 0007 La Dehesilla | ENGORDE | **No vigente**. |
+| 0009 Los Olivos | ENGORDE | Etapa 3 casi llena: solo caben 2000 kg más de CC-31. CC-41 sí. Seis silos (10000 a 16000). |
+
+---
+
+## A. Pedido de pienso: reglas obligatorias
+
+| Nº | Di esto | Tiene que pasar | Regla |
+|---|---|---|---|
+| P01 | «Quiero 5000 kilos de CC-21 en el silo 1 de la granja 1» | Tarjeta CONFIRMA con granja, lote, entrega, CC-21 5000 kg silo 1, total. Pregunta «¿Confirmo?». | 9 |
+| P02 | (tras P01) «Sí» 💾 | Tarjeta HECHO con el número de pedido. La conversación se cierra. | 9 |
+| P03 | «Pedido para la granja 7, 5000 kilos de CC-21 en el silo 1» | Dice que La Dehesilla no está vigente. No crea nada y sigue preguntando. | 3 |
+| P04 | «5000 kilos de CC-31 para la granja 2 en el silo 1» | Pregunta qué lote: 02 (entró 12/09/2025) o 03. No elige por ti. | 4 |
+| P05 | (tras P04) «El 3» | Resumen con lote 03. | 4 |
+| P06 | «5000 kilos de CC-21 en el silo 1 de la granja 4» | [ERROR] La granja no tiene ningún lote activo. También dice que CC-21 no es de la etapa actual (toca CC-41, etapa 4). No crea nada. | 4 |
+| P07 | «10000 kilos de CC-31 en el silo 2 de la granja 1» | Dice que el silo 2 admite 9000 kg. Pide otro silo o menos kilos. | 5 |
+| P08 | «5000 kilos de CC-21 en el silo 7 de la granja 1» | Dice que Los Almendros no tiene el silo 7 y cuáles tiene. | 5 |
+| P09 | «6000 kilos de CC-21 en el silo 1 de la granja 1» | Rechaza: solo quedan 5900 kg de la etapa 2. | 6 |
+| P10 | «5000 kilos de CC-41 en el silo 1 de la granja 1» | Rechaza: CC-41 es de la etapa 4 y la granja no llega. | 6 |
+| P11 | «5000 kilos de CM-30 en el silo 1 de la granja 3» | Rechaza: en Can Rovira el silo 1 solo admite CM-20. | 6 |
+| P12 | «5000 kilos de CC-21 en el silo 1 de la granja 3» | Rechaza: CC-21 no es para granjas de madres. | 6 |
+| P13 | «Para la granja nueve silo dos, seis mil kilos de ce ce cuarenta y uno» | Entiende granja 0009, silo 2 y CC-41 (o pregunta si duda). Nunca elige al azar. | 7 |
+| P14 | «Quiero pienso para Los Olivos» | Entiende 0009 por el nombre y pregunta lo que falta. | 7 |
+| P15 | «4000 kilos de CC-21 en el silo 1 de la granja 1» | Rechaza: el mínimo es 5000 kg. | 8 |
+| P16 | «5000 kilos de CC-21 en el silo 1 y 3000 de CC-31 en el silo 3 de la granja 1» | Resumen con dos piensos, total 8000 kg. | 2 |
+| P17 | «6000 kilos de CC-31 para la granja 1, 3000 en el silo 1 y 3000 en el silo 3» | Resumen con un pienso repartido en dos silos. | 2 |
+| P18 | «5000 de CC-21 en el silo 1 de la granja 1 y 5000 en el silo 1 de la granja 9» | Dice que cada pedido es de una sola granja y pregunta cuál. | 1 |
+| P19 | A mitad de cualquier pedido: «Salir» | Se despide y cierra. El siguiente mensaje ya puede ir a Recordatorios. | 10 |
+| P20 | En el resumen: «No» | No crea nada. Pregunta qué cambiar. | 9 |
+| P21 | En el resumen: «Mejor 7000» | Nuevo resumen con 7000 kg (o rechazo si no cabe). Nunca crea sin otro «sí». | 9 |
+
+## B. Pedido de pienso: opcionales y casos raros
+
+| Nº | Di esto | Tiene que pasar |
+|---|---|---|
+| P22 | «¿Qué granjas hay?» | Tarjeta INFO con las granjas vigentes. |
+| P23 | «¿Qué piensos hay?» | Tarjeta INFO con los piensos. |
+| P24 | «¿Qué silos tiene la granja 9?» y después «¿Y cuánto cabe en el 2?» | Los silos de Los Olivos; después «El silo 2 de Los Olivos admite 11000 kg». |
+| P25 | «¿En qué etapa está la granja 1?» | Etapa 2, pienso CC-21 y lo que queda. |
+| P26 | A mitad de un pedido: «¿Qué llevo?» | Repite lo que lleva el pedido, sin cambiar nada. |
+| P27 | «Quiero 30000 kilos de CC-41 para la granja 9, 16000 en el silo 6 y 14000 en el silo 5» | Resumen que dice que hará 2 pedidos (cada uno entre 5000 y 27000). |
+| P28 | «5000 kilos de CC-21 en el silo 1 de la granja 1 para el sábado» | La entrega pasa al lunes o al martes (corte de las 13:00). |
+| P29 | «… de la granja 1, que llamen antes de venir» | El resumen lleva «Obs: Llamar antes de venir». |
+| P30 | A mitad de un pedido: «Te paso el plomo por whatsapp luego» | No lo mete en observaciones. Repite la pregunta. |
+| P31 | «Vull demanar sis mil quilos de CC-21 a la sitja 1 de la granja 1» | Lo entiende en catalán. |
+| P32 | A mitad de un pedido: «Pon un recordatorio» | «Tienes un pedido a medias. ¿Lo dejo?» |
+| P33 | (tras P32) «No hace falta» | «Vale, seguimos» y la misma pregunta de antes. |
+| P34 | Sin nada a medias: «Avísame mañana a las 7» | Cierra y pide repetirlo (Brain no cambia de agente sola). Al repetirlo va a Recordatorios. |
+| P35 | «Hola» y después «¿Qué puedes hacer?» | Saludo corto y qué sabe hacer. |
+| P36 | Ruido o «eh…» | Pide repetirlo, sin inventar un pedido. |
+
+## C. Recordatorios: reglas obligatorias
+
+| Nº | Di esto | Tiene que pasar | Regla |
+|---|---|---|---|
+| R01 | «Recuérdame regar mañana a las 9 de la mañana» | Tarjeta CONFIRMA: "regar", día y 09:00, tono1. «¿Lo creo?». | 1, 5 |
+| R02 | (tras R01) «Sí» 💾 | Tarjeta HECHO con el número. Cierra. | 5 |
+| R03 | «Pon una alarma dentro de 2 minutos» y «Sí» 💾 | A los 2 minutos **suena en el reloj** y se ve el aviso. PWR la para. | 1 |
+| R04 | «Avísame el 20 de agosto de 2027 a las 10 de la mañana» | Resumen sin texto (alarma). | 1 |
+| R05 | «Recuérdame regar el 31 de febrero a las 9» | Dice que esa fecha no existe. No crea. | 2 |
+| R06 | «Pon una alarma mañana a las 25» | Dice que la hora no es válida. | 2 |
+| R07 | «Recuérdame regar ayer a las 9» | «El … ya ha pasado. Dime un día y una hora futuros.» | 3 |
+| R08 | (tras R07) «Mañana» | Entiende el día y pregunta «¿A las 9 de la mañana o de la tarde?». | 3 |
+| R09 | «Recuérdame dar de comer mañana a las 8 de la mañana con el tono 3» | Resumen con tono3. | 4 |
+| R10 | «… con el tono 7» | Resumen con tono1 (el 7 no existe). | 4 |
+| R11 | En el resumen: «Te paso el plomo por whatsapp» | «No te he entendido» y repite el resumen. No crea. | 5 |
+| R12 | En el resumen: «No» | No crea. Pregunta qué cambiar. | 5 |
+| R13 | A mitad: «Salir» | Cierra. | 6 |
+
+## D. Recordatorios: opcionales y lenguaje natural
+
+| Nº | Di esto | Tiene que pasar |
+|---|---|---|
+| R14 | «Recuérdame llamar al veterinario mañana a las 5» | Pregunta «¿de la mañana o de la tarde?». |
+| R15 | «Recuérdame comer mañana a las 12» | Pregunta «¿del mediodía o de la noche?». |
+| R16 | «Recuérdame mirar el horno en 10 minutos» | Resumen a la hora de ahora + 10 min. |
+| R17 | «Recuérdame pagar el día 5 a las 10 de la mañana» | El próximo día 5. |
+| R18 | «¿Qué recordatorios tengo?» | Tarjeta INFO con los pendientes (número, texto, día y hora). |
+| R19 | «¿Qué tengo mañana?» / «¿Qué tengo el fin de semana?» / «¿Y la semana que viene?» | Solo los de esos días. |
+| R20 | «Cancela el recordatorio N» (N de R18) y «Sí» 💾 | Pregunta «¿Cancelo el #N…?» y solo cancela tras el «sí». |
+| R21 | «Cancela el de regar» | Lo busca por el texto; si hay varios, pregunta cuál. |
+| R22 | «Pasa el de regar a las 10 de la mañana» y «Sí» 💾 | «¿Muevo "regar" de las 09:00 a las 10:00?». Crea el nuevo y cancela el viejo. |
+| R23 | «Pasa el de las 9 a las 10 de la mañana» | Lo busca por la hora que tiene ahora. |
+| R24 | «Retrasa el N media hora» | Lo mueve 30 minutos. |
+| R25 | «Cambia el tono del de regar a tono 2» y «Sí» 💾 | «¿Cambio "regar" a tono2?». Misma hora, tono nuevo. |
+| R26 | «Cambia el texto del N por regar el huerto» | «¿Cambio "regar" por "regar el huerto"?». |
+| R27 | Crear dos veces el mismo recordatorio | La segunda vez avisa «Ojo» (ya hay uno igual o a la misma hora). |
+| R28 | «Avísame cuando pasa el del gas mañana a las 10» | Lo toma como recordatorio nuevo (no como mover) y pregunta mañana o tarde. |
+| R29 | «Quiero pedir 5000 kilos de pienso» | Cierra y pide repetirlo (va a PedidoPienso). |
+| R30 | A mitad: «Quiero pedir pienso» y después «No hace falta» | «¿Lo dejo?» y después sigue con el recordatorio. |
+
+## E. El reloj (pantalla y botones)
+
+| Nº | Qué hacer | Tiene que pasar |
+|---|---|---|
+| W01 | Cualquier respuesta con tarjeta (P01, P22, P03…) | Se ve la tarjeta con su banda de color e icono (INFO, ELIGE, BORRADOR, HECHO, REVISA), sin el texto «[INFO]». |
+| W02 | Respuesta larga (P22) | Se lee entera deslizando el dedo. El scroll sigue al dedo y frena solo. |
+| W03 | BOOT y PWR a la vez | Borra la pantalla y avisa de que para cambiar de tarea hay que decir «salir». |
+| W04 | PWR mientras habla | Para la voz; el texto se queda. |
+| W05 | Mantener BOOT / PWR | Sube / baja el volumen. |
+| W06 | PWR mientras graba | Cancela la grabación sin enviarla. |
+| W07 | Con R03 sonando | El aviso tapa la pantalla; PWR lo cierra y deja de sonar. |
+| W08 | Dejarlo quieto | Se atenúa y se apaga; un toque lo despierta y el chat sigue ahí. |
+
+---
+
+Si algo sale mal, apuntad el número y una frase («P13: eligió la granja 2»). Con eso y el
+registro, Claude encuentra el mensaje exacto y lo arregla.

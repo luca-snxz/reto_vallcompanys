@@ -72,6 +72,8 @@ Copiado de `watch_chatbot/GUIA_PERSONALIZACION_RELOJ.md`:
   Tampoco la lectura de PWR por el AXP2101: por eso `watch_power_button.cpp` no se toca.
 - En `DEVICE_ID`, `DEFAULT_WIFI_SSID` y `DEFAULT_WIFI_PASS` solo se cambia la `X` por el 8,
   y **solo en la copia que se carga en el reloj**: en el repo se quedan con la `X`.
+  `python -X utf8 tools/flashear_reloj.py` lo hace solo: copia `watch_chatbot/` a una carpeta
+  temporal, cambia la `X` allí, compila y carga por USB (`--solo-compilar` para probar).
 - Después de cualquier cambio, el reloj tiene que seguir grabando y enviando audio, mostrando
   y reproduciendo respuestas, consultando recordatorios y cerrando alarmas con PWR.
 
@@ -175,7 +177,8 @@ python tools/chat.py PedidoPienso                # probar a mano (o Recordatorio
 python -X utf8 tools/conversaciones.py --raras   # qué pasó en el reloj (registro local de app.py)
 ```
 
-Las pruebas por voz con el reloj están en `docs/PRUEBAS_RELOJ.md`.
+Las pruebas por voz con el reloj están en `docs/PRUEBAS_RELOJ.md`. Qué significa cada dato de
+Brain (tipos, etapas, códigos de pienso, silos) y qué admite cada granja: `docs/base_de_datos.html`.
 
 ## 6. Entrega
 

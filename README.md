@@ -128,9 +128,11 @@ ha entendido y repite el resumen.
 | `tools/datos.py` | Descarga los datos reales de Brain a `docs/datos/` |
 | `tools/conversaciones.py` | Lee el registro del reloj: qué se oyó, qué propuso el LLM y qué decidió el código |
 | `tools/telegram_setup.py` | Configura la copia en Telegram (una vez por PC) |
+| `tools/flashear_reloj.py` | Compila y carga el firmware en el reloj; pone el 8 solo en una copia temporal |
 | `watch_chatbot/watch_ui.cpp` | Pantalla del reloj: colores por estado, tarjetas, scroll que sigue al dedo (solo lo que permite la organización) |
 | `tests/` | Tests unitarios |
 | `docs/` | Decisiones, plan, guion de la demo, pruebas de voz y el diario de cada uno |
+| `docs/base_de_datos.html` | Qué hay en Brain explicado: tipos de granja, etapas, códigos de pienso, silos y qué se le puede pedir a cada granja |
 
 `app.py`, `call_LLM.py` y las guías (`GUIA_*.md`, `*/REGLAS_*.md`) son de la organización y no
 los hemos tocado.
