@@ -10,6 +10,20 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Historial del reloj en Telegram (opcional)
+- Quién: luca-snxz (Luca, vía Claude)
+- Decisión: nuevo `historial_telegram.py` en la raíz (lo usan los dos agentes, por eso no va
+  dentro de una carpeta). `build_result()` de `PedidoPiensoAgent` y de `ReminderAgent`
+  llama a `historial_telegram.registrar(...)`: manda a un chat de Telegram lo que dijo el
+  granjero y lo que contestamos. En Recordatorios (de Eric) solo son esas dos líneas.
+- Seguridad: no hace nada sin `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en `.env` (añadido a
+  `.gitignore`); solo envía desde `python app.py` (los tests, `tools/chat.py` y los
+  escenarios no, salvo `TELEGRAM_HISTORIAL=1`); envía en un hilo aparte con timeout de 5 s
+  y un fallo de Telegram nunca cambia la respuesta al reloj. Configuración:
+  `python tools/telegram_setup.py TU_TOKEN`.
+- Por qué Telegram y no WhatsApp: VallChat es de Vall Companys y no tiene API para nosotros;
+  la API de WhatsApp Business pide cuenta de empresa y número verificado.
+
 ## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
 - Quién: luca-snxz (Luca, vía Claude)
 - Contexto: en el reloj, «quiero poner un recordatorio» dicho a PedidoPienso seguía con el

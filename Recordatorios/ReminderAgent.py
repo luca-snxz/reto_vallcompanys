@@ -2,6 +2,7 @@ import re
 from datetime import datetime, timedelta
 
 from Recordatorios import consultas, fechas
+import historial_telegram  # copia el historial del reloj en Telegram (no hace nada sin .env)
 
 MESES = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -800,9 +801,11 @@ class ReminderAgent:
     def build_result(self):
         reply = (self.chatGPTResponse.get("Message_text") or "").strip()
         voice_reply = (self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
-        return {
+        result = {
             "reply": reply,
             "voice_reply": voice_reply,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
+        historial_telegram.registrar(self.AGENT_NAME, self.userMessageText, result)
+        return result

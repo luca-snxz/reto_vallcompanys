@@ -26,6 +26,7 @@ except ModuleNotFoundError as error:
 
 # Opcionales de Héctor: fecha de entrega, mensaje de la granja y listados para consultas.
 from . import opcionales
+import historial_telegram  # copia el historial del reloj en Telegram (no hace nada sin .env)
 
 
 # ---------------------------------------------------------------------------
@@ -1349,9 +1350,11 @@ class PedidoPiensoAgent:
     def build_result(self):
         reply_text = (self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = (self.chatGPTResponse.get("Message_voice") or reply_text).strip()
-        return {
+        result = {
             "reply": reply_text or "No tengo una respuesta valida ahora mismo.",
             "voice_reply": reply_voice or reply_text,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
         }
+        historial_telegram.registrar(self.AGENT_NAME, self.userMessageText, result)
+        return result
