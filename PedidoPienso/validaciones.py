@@ -53,8 +53,11 @@ def iterar_lineas(pedido):
             yield pienso, normalizar_silo(reparto.get("Silo")), reparto.get("Kilos")
 
 
-def validar_kilos(pedido):
-    """Regla 8: cada linea > 0 y total entre 5000 y 27000 kg (incluidos)."""
+def validar_kilos(pedido, maximo=KILOS_MAX_PEDIDO):
+    """Regla 8: cada linea > 0 y total entre 5000 y 27000 kg (incluidos).
+
+    Con `maximo=None` no se comprueba el maximo (pedido que se va a dividir, opcional 2).
+    """
     errores = []
     total = 0
     lineas = list(iterar_lineas(pedido))
@@ -70,8 +73,8 @@ def validar_kilos(pedido):
         return errores
     if total < KILOS_MIN_PEDIDO:
         errores.append(f"Total {total} kg. El minimo es {KILOS_MIN_PEDIDO} kg.")
-    elif total > KILOS_MAX_PEDIDO:
-        errores.append(f"Total {total} kg. El maximo es {KILOS_MAX_PEDIDO} kg.")
+    elif maximo is not None and total > maximo:
+        errores.append(f"Total {total} kg. El maximo es {maximo} kg.")
     return errores
 
 
@@ -241,13 +244,21 @@ def validar_lote(lote_pedido, lots):
     return "", errores, pregunta, activos
 
 
-def validar_pedido(pedido, brain_api):
+def validar_pedido(pedido, brain_api, dividir=False):
     """Aplica las reglas de negocio 1, 3, 4, 5, 6 y 8. No crea nada.
 
     `pedido` llega con codigos oficiales (el matching ya esta hecho). Puede ser
     el dict del pedido o la lista ModelParms["Pedido"].
+
+    Con `dividir=True` (opcional 2, pedidos de mas de 27000 kg) se valida el pedido
+    ENTERO con todas las reglas menos el maximo de 27000 (capacidad de silos y limites
+    de etapa con la suma total), y despues se divide con opcionales.dividir_pedido.
+    El resultado lleva ademas `pedidos`: la lista de trozos (o [pedido] si no hace falta
+    dividir), cada uno entre 5000 y 27000 kg.
     """
     resultado = {"ok": False, "errores": [], "pregunta": None, "lotes_candidatos": [], "pedido_normalizado": {}}
+    if dividir:
+        resultado["pedidos"] = []
     if isinstance(pedido, list):
         if len(pedido) != 1:
             resultado["errores"].append(
@@ -282,7 +293,7 @@ def validar_pedido(pedido, brain_api):
         resultado["pregunta"] = pregunta
         resultado["lotes_candidatos"] = candidatos
 
-        errores.extend(validar_kilos(pedido))
+        errores.extend(validar_kilos(pedido, None if dividir else KILOS_MAX_PEDIDO))
         if pedido.get("Lineas"):
             errores.extend(validar_silos(pedido, brain_api["get_farm_silos"](granja)["silos"]))
             program = brain_api["get_farm_program"](granja)["program"]
@@ -302,4 +313,21 @@ def validar_pedido(pedido, brain_api):
         errores.append(ERROR_BRAIN)
 
     resultado["ok"] = not errores and resultado["pregunta"] is None
+    if dividir and resultado["ok"]:
+        _dividir(resultado)
     return resultado
+
+
+def _dividir(resultado):
+    """Opcional 2: parte el pedido ya validado entero y comprueba cada trozo (5000-27000 kg)."""
+    pedido = resultado["pedido_normalizado"]
+    total = sum(kilos_por_silo(pedido).values())
+    if total <= KILOS_MAX_PEDIDO:
+        resultado["pedidos"] = [pedido]
+        return
+    trozos = opcionales.dividir_pedido(pedido, KILOS_MAX_PEDIDO, KILOS_MIN_PEDIDO)
+    if len(trozos) < 2 or any(validar_kilos(trozo) for trozo in trozos):
+        resultado["errores"].append(f"Total {total} kg. El maximo es {KILOS_MAX_PEDIDO} kg.")
+        resultado["ok"] = False
+        return
+    resultado["pedidos"] = trozos
