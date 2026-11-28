@@ -49,9 +49,15 @@ def instante(reminder):
     return None
 
 
+def _numero(reminder):
+    valor = str(reminder.get("reminder_id") or "").strip()
+    return int(valor) if valor.isdigit() else float("inf")
+
+
 def ordenar(reminders):
-    """Por fecha, el más próximo primero (los que no tienen fecha, al final)."""
-    return sorted(reminders, key=lambda r: instante(r) or datetime.max)
+    """Por fecha, el más próximo primero (los que no tienen fecha, al final). Dos a la misma
+    hora, por número (límite 7 del log de Eric)."""
+    return sorted(reminders, key=lambda r: (instante(r) or datetime.max, _numero(r)))
 
 
 def etiqueta(reminder):
@@ -114,6 +120,19 @@ def nombre_dia(dia, hoy):
         return "Pasado mañana", "pasado mañana"
     semana = DIAS_SEMANA[dia.weekday()]
     return f"El {semana} {dia.day}/{dia.month}", f"el {semana} {dia.day} de {MESES[dia.month - 1]}"
+
+
+def texto_rango(reminders, desde, hasta, nombre, hoy):
+    """(pantalla, voz) con los pendientes de varios días («esta semana», «el fin de semana»)."""
+    dentro = [r for r in ordenar(reminders) if instante(r) and desde <= instante(r).date() <= hasta]
+    titulo = nombre[0].upper() + nombre[1:]
+    if not dentro:
+        return f"{titulo} no tienes recordatorios.", f"{titulo} no tienes nada."
+    pantalla = f"{titulo}: {len(dentro)}\n" + "\n".join(describir_corto(r) for r in dentro)
+    proximo = f"{etiqueta(dentro[0])} {cuando_hablado(instante(dentro[0]), hoy)}"
+    if len(dentro) == 1:
+        return pantalla, f"{titulo} tienes 1: {proximo}."
+    return pantalla, f"{titulo} tienes {len(dentro)}. El primero, {proximo}."
 
 
 def texto_dia(reminders, dia, hoy):

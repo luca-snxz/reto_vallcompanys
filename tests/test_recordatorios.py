@@ -1144,6 +1144,15 @@ class TestOtroAgente(unittest.TestCase):
         self.assertEqual(len(brain.creados), 1)
         self.assertEqual(brain.creados[0]["scheduled_at"], "2026-11-29 09:00")
 
+    def test_no_hace_falta_sigue(self):
+        # Límite 8 del log de Eric: «no hace falta» a «¿Lo dejo?» lo dejaba.
+        r1, r2, brain = self.pregunta()
+        r3, brain = turno("No hace falta", llm("REM_EXIT"), r2["agent_state"], brain)
+        self.assertFalse(r3["delete_conversation"])
+        self.assertEqual(r3["agent_state"]["ModelParms"], r1["agent_state"]["ModelParms"])
+        r4, _ = turno("No hace falta, déjalo", llm("REM_EXIT"), r2["agent_state"], brain)
+        self.assertTrue(r4["delete_conversation"])
+
     def test_volver_no_repite_el_aviso_de_duplicados(self):
         brain = FakeBrain(pendientes=[pendiente(12, "regar", "2026-11-29T18:00:00")])
         r1, brain = self.resumen(brain)
@@ -1507,6 +1516,26 @@ class TestConsultarPorDia(unittest.TestCase):
                          "[INFO] El sábado 5/12: 2\n#16 dar pienso 08:00\n#14 vacunar cerdas 17:00")
         self.assertEqual(r["voice_reply"],
                          "El sábado 5 de diciembre tienes dar pienso a las 8 y vacunar cerdas a las 17.")
+
+    def test_semana_y_fin_de_semana(self):
+        # Límite 6 del log de Eric: antes salía la lista normal (AHORA = sábado 28/11).
+        lunes = pendiente(17, "vacunar", "2026-11-30T10:00:00")
+        brain = FakeBrain(pendientes=[lunes, REGAR, VACUNAR])
+        r, _ = turno("¿qué tengo el fin de semana?", llm("REM_INFO_LIST"), None, brain)
+        self.assertEqual(r["reply"], "[INFO] El fin de semana: 1\n#12 regar 29/11 09:00")
+        self.assertEqual(r["voice_reply"], "El fin de semana tienes 1: regar mañana a las 9.")
+        r, _ = turno("¿y la semana que viene?", llm("REM_INFO_LIST"), None, brain)
+        self.assertTrue(r["reply"].startswith("[INFO] La semana que viene: "), r["reply"])
+        self.assertIn("#17 vacunar 30/11 10:00", r["reply"])
+        self.assertNotIn("#12", r["reply"])
+        r, _ = turno("¿qué tengo esta semana?", llm("REM_INFO_LIST"), None, brain)
+        self.assertEqual(r["reply"], "[INFO] Esta semana: 1\n#12 regar 29/11 09:00")
+
+    def test_misma_hora_por_numero(self):
+        # Límite 7 del log de Eric: dos a la misma hora salían en el orden de Brain.
+        from Recordatorios import consultas
+        a, b = pendiente(21, "b", "2026-11-29T09:00:00"), pendiente(3, "a", "2026-11-29T09:00:00")
+        self.assertEqual([r["reminder_id"] for r in consultas.ordenar([a, b])], ["3", "21"])
 
     def test_crear_con_que_tengo_no_es_consultar(self):
         r, brain = turno("recuérdame que tengo que regar mañana a las 9 de la mañana",

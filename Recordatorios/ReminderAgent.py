@@ -39,6 +39,8 @@ RE_SALIR_PALABRA = re.compile(
     r"cancela|cancelar|cancelalo|cancelala|dejalo|dejala|olvidalo|olvidala|"
     r"no quiero (?:ningun|ninguno|nada)|no hace falta)\b"
 )
+# «¿Lo dejo?» -> «no hace falta»: no hace falta dejarlo, se sigue (límite 8 del log de Eric).
+RE_NO_HACE_FALTA = re.compile(r"^(?:no\s+)?no hace falta\b")
 # Cancelar un recordatorio YA creado («cancela el recordatorio 12», «borra la alarma»,
 # «cancela el de regar»). «cancelar» a secas sigue siendo salir (regla 6).
 RE_CANCELAR_UNO = re.compile(
@@ -291,6 +293,9 @@ class ReminderAgent:
         """
         cambio = self.prev_parms().get("CambioAgente")
         if isinstance(cambio, dict):
+            resto = RE_NO_HACE_FALTA.sub("", texto)
+            if resto != texto and not RE_SALIR_PALABRA.search(resto) and not self.pide_otro_agente(resto):
+                return "seguir"
             if (RE_SALIR_PALABRA.search(texto) or self.es_salida() or self.pide_otro_agente(texto)
                     or (self.es_afirmacion() and not self.es_negacion())):
                 return "dejar"
@@ -1033,9 +1038,12 @@ class ReminderAgent:
         self.set_estado("REM_INFO_LIST")
         hoy = self.ahora().date()
         # «¿Qué tengo mañana?» / «el viernes» / «el 5 de diciembre»: solo los de ese día.
-        dia = fechas.dia_consultado(normalizar_frase(self.userMessageText), hoy)
+        frase = normalizar_frase(self.userMessageText)
+        # «¿Qué tengo esta semana / el fin de semana / la semana que viene?»: esos días.
+        rango = fechas.rango_consultado(frase, hoy)
+        dia = None if rango else fechas.dia_consultado(frase, hoy)
         try:
-            reminders, resultado = self.pendientes(limit=50 if dia else 5)
+            reminders, resultado = self.pendientes(limit=50 if dia or rango else 5)
         except Exception as error:
             if self.logger:
                 self.logger.exception("No se pudo listar: %s", error)
@@ -1045,7 +1053,11 @@ class ReminderAgent:
             total = int(resultado.get("count") or 0)
         except (TypeError, ValueError):
             total = 0
-        if dia:
+        if rango:
+            pantalla, voz = consultas.texto_rango(reminders, *rango, hoy)
+            if total > len(reminders):
+                pantalla += "\n(puede haber más)"
+        elif dia:
             pantalla, voz = consultas.texto_dia(reminders, dia, hoy)
             if total > len(reminders):
                 pantalla += "\n(puede haber más)"

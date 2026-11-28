@@ -93,6 +93,17 @@ class OtroAgenteTest(unittest.TestCase):
         self.assertTrue(r["reply"].startswith("Vale, seguimos."), r["reply"])
         self.assertIn(tarjetas.quitar(antes["reply"]), r["reply"])
 
+    def test_no_hace_falta_sigue(self):
+        brain = FakeBrain(granja("0002"))
+        antes = self.a_medias(brain)
+        pregunta = self.turno(brain, "Quiero poner un recordatorio", "PP_CAPTURE", A_MEDIAS,
+                              antes["agent_state"])
+        r = self.turno(brain, "No hace falta", "PP_EXIT", None, pregunta["agent_state"])
+        self.assertFalse(r["delete_conversation"])
+        self.assertEqual(parms(r), parms(antes))
+        r = self.turno(brain, "No hace falta, déjalo", "PP_EXIT", None, pregunta["agent_state"])
+        self.assertTrue(r["delete_conversation"])
+
     def test_si_contesta_lo_que_se_le_pedia_sigue_el_pedido(self):
         brain = FakeBrain(granja("0002"))
         pregunta = self.turno(brain, "Quiero poner un recordatorio", "PP_CAPTURE", A_MEDIAS,

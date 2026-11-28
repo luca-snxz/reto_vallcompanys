@@ -481,9 +481,14 @@ class PedidoPiensoAgent:
         if cambio:
             texto = _normalizar(self.userMessageText)
             primera = texto.split()[0] if texto else ""
-            deja = (self._usuario_afirma() or self._menciona_salir() or self._pide_otro_agente()
-                    or (primera in {"si", "vale", "ok", "claro", "venga", "dale"}
-                        and not self._usuario_niega()))
+            # «¿Lo dejo?» -> «no hace falta» (dejarlo): se sigue. Con «déjalo» o «cancela»
+            # además, sí se deja (límite 8 del log de Eric, igual en Recordatorios).
+            resto = re.sub(r"^(?:no\s+)?no hace falta\b", "", texto).strip()
+            no_hace_falta = resto != texto and not (set(resto.split()) & _PALABRAS_SALIR)
+            deja = not no_hace_falta and (
+                self._usuario_afirma() or self._menciona_salir() or self._pide_otro_agente()
+                or (primera in {"si", "vale", "ok", "claro", "venga", "dale"}
+                    and not self._usuario_niega()))
             if deja:
                 self.accion = "otro_agente"
                 return True
