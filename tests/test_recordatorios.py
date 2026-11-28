@@ -320,5 +320,65 @@ class TestFranjaHoraria(unittest.TestCase):
         self.assertEqual(r["agent_state"]["ModelParms"]["PendienteHora"], "02:00")
 
 
+class TestArreglosPruebasReales(unittest.TestCase):
+    """Fallos encontrados probando con el LLM real (2026-11-28)."""
+
+    def confirmar(self, frase_usuario, estado_llm="REM_CREATE"):
+        previo = llm("REM_CONFIRM", "regar", "20-08-2027", "17:00")
+        return turno(frase_usuario, llm(estado_llm, "regar", "20-08-2027", "17:00"), previo)
+
+    def test_dudas_en_confirmacion_no_crean(self):
+        for frase in ("vale, no, espera", "ok mejor no", "sí... espera un momento",
+                      "vale pero cámbialo", "venga, para", "claro que no"):
+            r, brain = self.confirmar(frase)
+            self.assertEqual(brain.creados, [], frase)
+            self.assertNotEqual(estado(r), "REM_CREATE", frase)
+
+    def test_confirmaciones_claras_crean(self):
+        for frase in ("sí", "vale", "sí, créalo", "ok perfecto", "venga dale", "confirmo"):
+            r, brain = self.confirmar(frase)
+            self.assertEqual(len(brain.creados), 1, frase)
+
+    def test_medianoche_es_fin_del_dia(self):
+        # «el viernes 4 a las 12 de la noche» -> sábado 5 a las 00:00
+        r, _ = turno("recuérdame algo el viernes a las 12 de la noche",
+                     llm(texto="algo", fecha="04-12-2026", hora="24:00"))
+        rem = r["agent_state"]["ModelParms"]["Reminder"]
+        self.assertEqual((rem["Fecha"], rem["Hora"]), ("05-12-2026", "00:00"))
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        # Y al confirmar (el LLM copia el estado previo) se crea esa misma hora.
+        r2, brain = turno("sí", llm("REM_CREATE", "algo", "05-12-2026", "00:00"), r["agent_state"])
+        self.assertEqual(brain.creados[0]["scheduled_at"], "2026-12-05 00:00")
+
+    def test_medianoche_si_el_llm_repite_24(self):
+        r, _ = turno("recuérdame algo el viernes a las 12 de la noche",
+                     llm(texto="algo", fecha="04-12-2026", hora="24:00"))
+        r2, brain = turno("sí", llm("REM_CREATE", "algo", "04-12-2026", "24:00"), r["agent_state"])
+        self.assertEqual(brain.creados[0]["scheduled_at"], "2026-12-05 00:00")
+
+    def test_hora_sin_a_las_tambien_pregunta_franja(self):
+        n = lambda t: fechas.quitar_acentos(t).replace(",", "")  # noqa: E731
+        self.assertEqual(fechas.hora_dicha(n("recuérdame regar mañana, las 9")), 9)
+        self.assertEqual(fechas.hora_dicha(n("recuérdame regar mañana 9:00")), 9)
+        self.assertEqual(fechas.hora_dicha(n("regar las 8 y media")), 8)
+        self.assertIsNone(fechas.hora_dicha(n("riega las 2 parcelas mañana")))
+        for frase in ("recuérdame regar el 20 de agosto de 2027, las 9",
+                      "recuérdame regar el 20 de agosto de 2027 9:00"):
+            r, _ = turno(frase, llm(texto="regar", fecha="20-08-2027", hora="09:00"))
+            self.assertIn("de la mañana o de la tarde", r["reply"], frase)
+
+    def test_dos_recordatorios_en_una_frase_avisa(self):
+        r, _ = turno("recuérdame regar a las 17 y comer a las 20 el 20 de agosto de 2027",
+                     llm(texto="regar", fecha="20-08-2027", hora="17:00"))
+        self.assertEqual(estado(r), "REM_CONFIRM")
+        self.assertIn("uno cada vez", r["reply"])
+
+    def test_correccion_de_hora_no_es_dos_recordatorios(self):
+        n = fechas.quitar_acentos
+        self.assertFalse(fechas.varias_horas(n("no a las 17 sino a las 18")))
+        self.assertFalse(fechas.varias_horas(n("mejor a las 18 en vez de a las 17")))
+        self.assertTrue(fechas.varias_horas(n("regar a las 17 y comer a las 20")))
+
+
 if __name__ == "__main__":
     unittest.main()

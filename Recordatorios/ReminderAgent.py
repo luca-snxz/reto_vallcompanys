@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from Recordatorios import fechas
 
@@ -20,6 +20,11 @@ RE_SI = re.compile(
     r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
+# Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
+RE_DUDA = re.compile(
+    r"\b(?:no|espera|esperate|para|un momento|un segundo|todavia|aun no|mejor no|"
+    r"cambia|cambialo|cambiar|corrige|olvida)\b"
+)
 
 
 def normalizar_frase(texto):
@@ -138,7 +143,9 @@ class ReminderAgent:
         return bool(RE_SI.match(normalizar_frase(self.userMessageText)))
 
     def es_negacion(self):
-        return bool(RE_NO.match(normalizar_frase(self.userMessageText)))
+        """«no», o cualquier duda («vale, no, espera»): no se confirma."""
+        texto = normalizar_frase(self.userMessageText)
+        return bool(RE_NO.match(texto) or RE_DUDA.search(texto))
 
     def set_estado(self, estado, validado=False):
         parms = self.chatGPTResponse["ModelParms"]
@@ -251,6 +258,11 @@ class ReminderAgent:
         # Datos nuevos, corregidos o sin confirmar todavía -> resumen y confirmación.
         pantalla, voz = self.describir(resultado["instante"], reminder)
         self.set_estado("REM_CONFIRM", validado=True)
+        if fechas.varias_horas(normalizar_frase(self.userMessageText)):
+            # El agente crea uno cada vez: se avisa para que el otro no se pierda en silencio.
+            aviso = "Creo uno cada vez; el otro pídemelo después."
+            self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
+            return
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
 
     def resolver_franja(self, reminder):
@@ -305,6 +317,12 @@ class ReminderAgent:
         fecha_txt = str(reminder.get("Fecha") or "").strip()
         hora_txt = str(reminder.get("Hora") or "").strip()
         fecha = fechas.parse_fecha(fecha_txt, hoy=ahora.date()) if fecha_txt else None
+        if fechas.es_medianoche_fin_de_dia(hora_txt):
+            # «el viernes a las 12 de la noche» = fin del viernes = sábado 00:00.
+            hora_txt = "00:00"
+            if fecha:
+                fecha = fecha + timedelta(days=1)
+                fecha_txt = fecha.strftime(fechas.FORMATO_FECHA)
         hora = fechas.parse_hora(hora_txt) if hora_txt else None
 
         errores = []

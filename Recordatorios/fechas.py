@@ -60,6 +60,11 @@ def _crear_fecha(anio, mes, dia):
         return None
 
 
+def es_medianoche_fin_de_dia(valor):
+    """'24:00' = las 12 de la noche al final del día indicado (00:00 del día siguiente)."""
+    return bool(re.fullmatch(r"24(?:[:.h]00(?::00)?)?h?", quitar_acentos(valor).replace(" ", "")))
+
+
 def parse_hora(valor):
     """Convierte una hora a `time`. Acepta HH:MM, H:MM, HH.MM, HHhMM, HH:MM:SS y HH."""
     texto = quitar_acentos(valor).replace(" ", "")
@@ -99,8 +104,17 @@ NUMEROS = {
     "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
 }
 _NUM = r"(\d{1,2}|" + "|".join(NUMEROS) + r")"
-# «a las 2», «para las 8», «sobre las dos», «a eso de las 9», «a la una»
-RE_HORA_DICHA = re.compile(r"\b(?:a|para|sobre|hacia|de)\s+las?\s+" + _NUM + r"\b")
+RE_HORAS_DICHAS = (
+    # «a las 2», «para las 8», «sobre las dos», «a eso de las 9», «a la una»
+    re.compile(r"\b(?:a|para|sobre|hacia|de)\s+las?\s+" + _NUM + r"\b"),
+    # «mañana, las 9», «las 8 y media», «las 2 de la tarde» (sin preposición; para no
+    # confundir con «riega las 2 parcelas», detrás tiene que venir fin, y/menos, :MM o franja)
+    re.compile(r"\blas?\s+" + _NUM + r"(?=\s*(?:$|:|y |menos |en punto|de la |por la ))"),
+    # «mañana 9:00», «9h30»
+    re.compile(r"\b(\d{1,2})[:h]\d{2}\b"),
+)
+# Frases que corrigen una hora («no a las 2 sino a las 3»): no son dos recordatorios.
+RE_CORRECCION = re.compile(r"\b(?:mejor|sino|cambia|cambialo|en vez|en lugar|no)\b")
 
 # Franja dicha junto a la hora (estricta: «mañana» suelto es «el día siguiente»).
 RE_PM_ESTRICTA = re.compile(
@@ -119,13 +133,25 @@ RE_SOLO_FRANJA = re.compile(
 )
 
 
+def horas_dichas(texto):
+    """Horas (int) que el usuario dice en el texto normalizado, en orden de aparición."""
+    encontradas = {}
+    for patron in RE_HORAS_DICHAS:
+        for m in patron.finditer(texto):
+            valor = m.group(1)
+            encontradas.setdefault(m.start(1), NUMEROS[valor] if valor in NUMEROS else int(valor))
+    return [encontradas[pos] for pos in sorted(encontradas)]
+
+
 def hora_dicha(texto):
-    """Hora (int) que el usuario dice como «a las N» en el texto normalizado, o None."""
-    m = RE_HORA_DICHA.search(texto)
-    if not m:
-        return None
-    valor = m.group(1)
-    return NUMEROS[valor] if valor in NUMEROS else int(valor)
+    """Primera hora (int) que el usuario dice en el texto normalizado, o None."""
+    horas = horas_dichas(texto)
+    return horas[0] if horas else None
+
+
+def varias_horas(texto):
+    """True si el mensaje parece pedir varios recordatorios («a las 17 y a las 20»)."""
+    return len(set(horas_dichas(texto))) >= 2 and not RE_CORRECCION.search(texto)
 
 
 def es_hora_ambigua(hora):
