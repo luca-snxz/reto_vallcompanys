@@ -20,6 +20,13 @@ RE_SI = re.compile(
     r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
+# Palabras de salir dentro de una frase más larga («no, quiero salir»).
+# Con estas, un «no» sí es salir («no, cancélalo», «déjalo, no quiero nada»): revisión de Luca.
+RE_SALIR_PALABRA = re.compile(
+    r"\b(?:salir|sal|salgo|terminar|termina|adios|hasta luego|"
+    r"cancela|cancelar|cancelalo|cancelala|dejalo|dejala|olvidalo|olvidala|"
+    r"no quiero (?:ningun|ninguno|nada)|no hace falta)\b"
+)
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
 RE_DUDA = re.compile(
     r"\b(?:no|espera|esperate|para|un momento|un segundo|todavia|aun no|mejor no|"
@@ -202,14 +209,28 @@ class ReminderAgent:
         self.log("prev=%s llm=%s reminder=%s", prev_estado, llm_estado, reminder)
 
         # Regla 6: salir en cualquier momento.
-        if llm_estado == "REM_EXIT" or self.es_salida():
+        # El LLM a veces propone REM_EXIT ante un simple «no» («claro que no», «mejor no»).
+        # Un «no» al resumen no es salir: se pregunta qué cambiar. Solo se sale con un «no»
+        # si además dice «salir», «terminar», «adiós»…
+        llm_quiere_salir = llm_estado == "REM_EXIT" and (
+            not self.es_negacion() or RE_SALIR_PALABRA.search(normalizar_frase(self.userMessageText))
+        )
+        if self.es_salida() or llm_quiere_salir:
             self.set_estado("REM_EXIT")
             self.set_message("Salgo de recordatorios. Hasta luego.", "Hasta luego.")
             return
+        if llm_estado == "REM_EXIT":
+            # Se ignora la salida propuesta: también su mensaje («Hasta luego»).
+            llm_estado = ""
+            self.chatGPTResponse["Message_text"] = ""
+            self.chatGPTResponse["Message_voice"] = ""
 
         if llm_estado in ("REM_INFO_LIST", "REM_CANCEL"):
             self.set_estado(llm_estado)
             return
+
+        # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
+        self.resolver_dia_sin_mes(reminder)
 
         # «a las 2»: ¿de la mañana o de la tarde? Lo decide el código mirando el texto.
         pendiente = self.resolver_franja(reminder)
@@ -300,6 +321,39 @@ class ReminderAgent:
         if fechas.es_solo_franja(texto):
             reminder["Fecha"] = self.prev_reminder()["Fecha"]
         return None
+
+    def resolver_dia_sin_mes(self, reminder):
+        """«para el 1», «el día 5»: el código pone la próxima vez que llega ese día.
+
+        No se deja al LLM (podría elegir otro mes). Criterio de la organización en
+        PedidoPienso: mes actual; si ya ha pasado, la siguiente ocurrencia válida.
+        Un número suelto («1») cuenta como día solo si el agente estaba esperando el día.
+        El resumen enseña la fecha calculada y el usuario puede corregirla.
+
+        Si ya había una fecha («el 5 de enero» -> «no, el 6»), el día nuevo va en ese
+        mismo mes y año (06/01/2027). Solo si ahí no existe o ya ha pasado se usa la
+        próxima vez que llega ese día.
+        """
+        texto = normalizar_frase(self.userMessageText)
+        original = fechas.quitar_acentos(self.userMessageText)
+        prev = self.prev_parms()
+        hoy = self.ahora().date()
+        fecha_previa = fechas.parse_fecha(self.prev_reminder()["Fecha"], hoy)
+        esperando_dia = fecha_previa is None and bool(
+            self.prev_reminder()["Hora"] or prev.get("PendienteHora")
+        )
+        dia = fechas.dia_sin_mes(texto, original, permitir_numero_suelto=esperando_dia)
+        if not dia:
+            return
+        desde = hoy
+        fecha = None
+        if fecha_previa:
+            fecha = fechas.dia_en_mes(dia, fecha_previa, hoy)
+            # Si no cabe en ese mes, la siguiente ocurrencia a partir de ese mes (no antes).
+            desde = max(hoy, fecha_previa.replace(day=1))
+        fecha = fecha or fechas.proximo_dia(dia, desde)
+        if fecha:
+            reminder["Fecha"] = fecha
 
     def validateReminder(self, reminder):
         """Valida y normaliza un recordatorio.

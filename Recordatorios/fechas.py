@@ -202,6 +202,101 @@ def hora_hablada(base):
     return f"{hora}" if t.minute == 0 else f"{hora}:{t.minute:02d}"
 
 
+# ----------------------------------------------------------------------
+# Día sin mes («para el 1»)
+# ----------------------------------------------------------------------
+
+MESES_NUM = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7,
+    "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
+}
+RE_MES = re.compile(r"\b(" + "|".join(MESES_NUM) + r")\b")
+RE_MES_RELATIVO = re.compile(
+    r"\b(?:(este) mes|(?:el )?(?:mes que viene|proximo mes|siguiente mes))\b"
+)
+# Expresiones que ya fijan el día sin necesitar mes.
+RE_DIA_RELATIVO = re.compile(
+    r"\b(?:hoy|manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|"
+    r"semana|dias|minutos?|horas?)\b|\b(?:en|dentro de) (?:un|una|\d+) dia\b"
+)
+RE_FRANJA_FRASE = re.compile(r"\b(?:de|por) la (?:manana|tarde|noche|madrugada)\b")
+RE_FECHA_NUMERICA = re.compile(r"\d{1,2}\s*[/.-]\s*\d{1,2}")
+_DIA = r"(\d{1,2}|primero)"
+RE_DIA_SOLO = re.compile(r"^(?:para )?(?:el )?(?:dia )?" + _DIA + r"$")
+RE_DIA_EN_FRASE = re.compile(r"\b(?:el|dia)\s+" + _DIA + r"\b")
+
+
+def mes_dicho(texto, hoy=None):
+    """Mes (1..12) dicho en el texto normalizado («de diciembre», «el mes que viene») o None."""
+    m = RE_MES.search(texto)
+    if m:
+        return MESES_NUM[m.group(1)]
+    m = RE_MES_RELATIVO.search(texto)
+    if m:
+        hoy = hoy or date.today()
+        return hoy.month if m.group(1) else hoy.month % 12 + 1
+    return None
+
+
+def quitar_horas(texto):
+    for patron in RE_HORAS_DICHAS:
+        texto = patron.sub(" ", texto)
+    return texto
+
+
+def dia_sin_mes(texto, texto_original="", permitir_numero_suelto=False):
+    """Día (1..31) que el usuario dice sin mes («para el 1», «el día 5»), o None.
+
+    No cuenta si el mensaje ya fija la fecha de otra forma: mes dicho, fecha numérica
+    (20/08), «mañana», «el viernes», «en 3 días»… Las horas («a las 2») se ignoran.
+    Un número suelto («1») solo cuenta como día si `permitir_numero_suelto`.
+    """
+    sin_franja = RE_FRANJA_FRASE.sub(" ", texto)
+    if (mes_dicho(sin_franja) or RE_DIA_RELATIVO.search(sin_franja)
+            or RE_FECHA_NUMERICA.search(texto_original or "")):
+        return None
+    resto = re.sub(r"\s+", " ", quitar_horas(sin_franja)).strip()
+    m = RE_DIA_SOLO.match(resto)
+    if m and (permitir_numero_suelto or re.match(r"^(?:para )?(?:el |dia )", resto)):
+        valor = m.group(1)
+    else:
+        m = RE_DIA_EN_FRASE.search(resto)
+        if not m:
+            return None
+        valor = m.group(1)
+    dia = 1 if valor == "primero" else int(valor)
+    return dia if 1 <= dia <= 31 else None
+
+
+def dia_en_mes(dia, fecha_referencia, hoy=None):
+    """'DD-MM-YYYY' del día `dia` en el mismo mes y año que `fecha_referencia`,
+    o None si ese día no existe en ese mes o ya ha pasado."""
+    hoy = hoy or date.today()
+    fecha = _crear_fecha(fecha_referencia.year, fecha_referencia.month, dia)
+    if fecha and fecha >= hoy:
+        return fecha.strftime(FORMATO_FECHA)
+    return None
+
+
+def proximo_dia(dia, hoy=None):
+    """'DD-MM-YYYY' de la próxima vez que llega el día `dia` (hoy incluido).
+
+    Mismo criterio que la organización usa en PedidoPienso (REGLAS_RETO_PEDIDO_PIENSO.md):
+    «día 25» = mes y año actuales; si ya ha pasado, la siguiente ocurrencia válida.
+    Se salta los meses en los que ese día no existe («el 31» en noviembre -> 31 de diciembre).
+    """
+    hoy = hoy or date.today()
+    anio, mes = hoy.year, hoy.month
+    for _ in range(13):
+        fecha = _crear_fecha(anio, mes, dia)
+        if fecha and fecha >= hoy:
+            return fecha.strftime(FORMATO_FECHA)
+        mes += 1
+        if mes > 12:
+            anio, mes = anio + 1, 1
+    return None
+
+
 def combinar(fecha, hora):
     return datetime.combine(fecha, hora)
 
