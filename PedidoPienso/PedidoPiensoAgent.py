@@ -51,6 +51,15 @@ _AFIRMATIVOS = {
 }
 
 
+# Lo que es del agente de Recordatorios. Brain solo elige agente al empezar la conversación
+# (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no cerramos, el granjero que
+# pide una alarma se queda atrapado aquí, que es lo que pasaba en el reloj.
+_OTRO_AGENTE = re.compile(
+    r"\b(?:recordatorios?|recuerdame|recuerdamelo|recordarme|alarmas?|avisame|avisarme"
+    r"|despiertame|despertarme|despertador)\b"
+)
+
+
 def _normalizar(texto):
     texto = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
     texto = re.sub(r"[^a-z0-9\- ]+", " ", texto.lower())
@@ -403,6 +412,96 @@ class PedidoPiensoAgent:
             texto,
         ))
 
+    _DEL_PEDIDO = {
+        "granja", "granjas", "pienso", "piensos", "piensas", "silo", "silos", "siglo", "lote",
+        "lotes", "kilo", "kilos", "kg", "quilos", "pedido", "pedidos", "etapa", "etapas",
+        "programa", "capacidad", "entrega", "llega", "fecha", "cc", "cm", "cl", "medicado",
+    }
+
+    def _pregunta_fuera_de_tema(self, pedido):
+        """«¿Cómo se insemina una vaca?» a mitad de pedido: una pregunta sin nada del pedido
+        (ni números ni palabras de pedido) que no ha cambiado nada. Solo cambia el mensaje."""
+        crudo = self.userMessageText
+        texto = _normalizar(crudo)
+        palabras = texto.split()
+        numeros = set(_NUMEROS) - {"un", "una"}  # «una vaca» no es un número
+        if not palabras or re.search(r"\d", texto) or set(palabras) & (self._DEL_PEDIDO | numeros):
+            return False
+        if any(p.startswith(("cc-", "cm-", "cl-")) for p in palabras):
+            return False
+        interrogativas = {"como", "que", "cual", "cuales", "donde", "cuando", "quien", "cuanto",
+                          "cuanta", "sabes", "puedes", "por"}
+        if "¿" not in crudo and "?" not in crudo and palabras[0] not in interrogativas:
+            return False
+        previo = self._pedido_prev()
+        if not previo:
+            return False
+        clave = lambda p: (p["Granja"], p["LoteGranja"], json.dumps(p["Lineas"], sort_keys=True))
+        return clave(previo) == clave(self._normalizar_pedido(pedido))
+
+    def _pide_otro_agente(self):
+        """«Quiero poner un recordatorio», «avísame mañana», «pon una alarma»: es de Recordatorios."""
+        return bool(_OTRO_AGENTE.search(_normalizar(self.userMessageText)))
+
+    def _cambio_de_agente(self, model_parms, prev):
+        """El granjero pide lo del otro agente. Devuelve True si ya está decidido el turno.
+
+        Sin nada a medias se cierra ya, para que Brain elija Recordatorios con el mensaje
+        siguiente (el agente no puede pasarle la frase). Con un pedido a medias, antes se
+        pregunta «¿Lo dejo?», para no perderlo por una frase mal entendida. Se guarda el
+        estado de antes en `CambioAgente` para volver a él si dice que no.
+        """
+        cambio = prev.get("CambioAgente") if isinstance(prev.get("CambioAgente"), dict) else None
+        if cambio:
+            texto = _normalizar(self.userMessageText)
+            primera = texto.split()[0] if texto else ""
+            deja = (self._usuario_afirma() or self._menciona_salir() or self._pide_otro_agente()
+                    or (primera in {"si", "vale", "ok", "claro", "venga", "dale"}
+                        and not self._usuario_niega()))
+            if deja:
+                self.accion = "otro_agente"
+                return True
+            guardado = copy.deepcopy(cambio.get("parms") or {})
+            if self._usuario_niega():
+                # Sigue con el pedido donde estaba, con su misma pregunta.
+                self.chatGPTResponse["ModelParms"] = guardado
+                pregunta = cambio.get("texto") or "¿Qué pienso quieres?"
+                self.set_message(f"Vale, seguimos. {pregunta}",
+                                 f"Vale, seguimos. {cambio.get('voz') or pregunta}")
+                self.accion = "nada"
+                return True
+            # Contesta otra cosa («el lote 3»): se sigue el pedido con esta frase, como si la
+            # pregunta del cambio no se hubiera hecho.
+            self.prevState["ModelParms"] = guardado
+            self.prevState["Message_text"] = cambio.get("texto") or ""
+            return False
+
+        if not self._pide_otro_agente():
+            return False
+        previo = self._pedido_prev()
+        a_medias = bool(previo and self._tiene_datos(previo)) or isinstance(prev.get("PedidoValidado"), dict)
+        if not a_medias:
+            self.accion = "otro_agente"
+            return True
+        guardado = {k: copy.deepcopy(v) for k, v in prev.items() if k != "CambioAgente"}
+        model_parms.clear()
+        model_parms.update({
+            "Pedido": [previo] if previo else [],
+            "Estado": "PP_CAPTURE",  # nunca PP_CONFIRM: un «sí» aquí no puede crear el pedido
+            "Validado": "No",
+            "CambioAgente": {
+                "parms": guardado,
+                "texto": self._texto(self.prevState.get("Message_text")),
+                "voz": self._texto(self.prevState.get("Message_voice")),
+            },
+        })
+        if isinstance(prev.get("PedidosCreados"), list):
+            model_parms["PedidosCreados"] = prev["PedidosCreados"]
+        self.set_message("Tienes un pedido de pienso a medias. ¿Lo dejo para el recordatorio?",
+                         "Tienes un pedido a medias. ¿Lo dejo?")
+        self.accion = "nada"
+        return True
+
     def _pedido_prev(self):
         """Pedido del estado anterior (ya con códigos oficiales), o None."""
         pedidos = self._prev_parms().get("Pedido")
@@ -420,7 +519,13 @@ class PedidoPiensoAgent:
 
     def validateResponse(self):
         model_parms = self._normalizar_respuesta()
-        prev = self._prev_parms()
+        # Pide lo del agente de Recordatorios: se cierra (o se pregunta «¿Lo dejo?»). Va antes
+        # que todo, también antes del «sí» al resumen: «sí» a «¿Lo dejo?» nunca crea nada.
+        if self._cambio_de_agente(model_parms, self._prev_parms()):
+            if self.accion == "otro_agente":
+                model_parms["Estado"] = "PP_EXIT"
+            return
+        prev = self._prev_parms()  # puede ser el de antes del «¿Lo dejo?»
         estado_prev = self._texto(prev.get("Estado")).upper()
         estado_llm = model_parms["Estado"]
         self._log("estado previo=%s | LLM propone=%s", estado_prev, estado_llm)
@@ -518,6 +623,10 @@ class PedidoPiensoAgent:
             model_parms["Estado"] = "PP_CAPTURE"
             if falta.pendiente:
                 model_parms["Pendiente"] = falta.pendiente
+            if self._pregunta_fuera_de_tema(pedido):
+                self.set_message(f"Eso no lo sé, solo llevo pedidos de pienso. {falta.texto}",
+                                 f"Solo llevo pedidos de pienso. {falta.voz}")
+                return
             self.set_message(falta.texto, falta.voz)
             return
         except Exception:
@@ -605,10 +714,35 @@ class PedidoPiensoAgent:
         if not resultado.get("ok"):
             model_parms["Estado"] = "PP_CAPTURE"
             errores = [e for e in resultado.get("errores") or [] if e] or ["El pedido no es válido."]
-            texto = " ".join(errores[:2]) + " ¿Qué cambio?"
-            self.set_message(texto, errores[0] + " ¿Qué cambio?")
+            texto = " ".join(errores[:2]) + self._pista_etapa(normalizado, errores) + " ¿Qué cambio?"
+            voz = errores[0] + " ¿Qué cambio?"
+            # Insiste con lo mismo («me dan igual las restricciones»): repetir el error tal
+            # cual parece que no le hemos oído. Se le dice que la regla no se puede saltar.
+            anterior = self._texto(self.prevState.get("Message_text"))
+            if anterior.endswith(texto):
+                texto = "Esa regla no me la puedo saltar. " + texto
+                voz = "No puedo saltarme esa regla. " + voz
+            self.set_message(texto, voz)
             return None
         return normalizado
+
+    def _pista_etapa(self, pedido, errores):
+        """Si el pedido falla por la etapa de engorde, dice qué pienso toca ahora: en el reloj
+        el granjero no sabía qué pedir después de «no está disponible en la etapa actual»."""
+        if not any("etapa" in e.lower() for e in errores):
+            return ""
+        codigo = pedido.get("Granja") or ""
+        farm = self._farm(codigo)
+        if not farm:
+            return ""
+        try:
+            programa = self._brain("get_farm_program", codigo).get("program") or {}
+            info = opcionales.info_granja(farm, programa)
+        except Exception:
+            return ""
+        if info.get("etapa") is None or not info.get("pienso"):
+            return ""
+        return f" Ahora toca {info['pienso']} (etapa {info['etapa']})."
 
     def _aplicar_eleccion_lote(self, pedido, pendiente):
         """Si el usuario dijo «el 3» o «la segunda», lo traducimos a uno de los lotes ofrecidos."""
@@ -707,9 +841,10 @@ class PedidoPiensoAgent:
                 f'No encuentro la granja "{granja_texto}". ¿Cuál es?',
             )
         except _PedidoNoListo as falta:
-            if not falta.pendiente:
-                pedido["Granja"] = ""
-            raise
+            if falta.pendiente:
+                raise
+            pedido["Granja"] = ""
+            raise self._granja_no_encontrada(granja_texto)
 
         # Regla 4: el lote es de una granja. Si la granja ha cambiado y el lote es el que se
         # arrastra del mensaje anterior, se olvida: si no, la 0002 (dos lotes activos) se
@@ -770,9 +905,10 @@ class PedidoPiensoAgent:
                             f'La granja no tiene el silo "{silo_texto}". ¿Cuál es?',
                         )
                     except _PedidoNoListo as falta:
-                        if not falta.pendiente:
-                            lp["Silo"] = ""
-                        raise
+                        if falta.pendiente:
+                            raise
+                        lp["Silo"] = ""
+                        raise self._silo_no_encontrado(pedido["Granja"], silo_texto, silos)
                 kilos = _parse_kilos(lp["Kilos"])
                 if kilos is None:
                     raise _PedidoNoListo(
@@ -795,6 +931,42 @@ class PedidoPiensoAgent:
             pedido["FechaPedido"] = ""
             raise
         return pedido
+
+    def _granja_no_encontrada(self, texto):
+        """Primera vez: «No encuentro la granja X». Si se repite, la lista de las vigentes:
+        en el reloj se repetía la misma pregunta seis veces sin dar ninguna pista."""
+        pendiente = self._pendiente_prev or {}
+        veces = int(pendiente.get("no_encontrada") or 0) if pendiente.get("campo") == "Granja" else 0
+        # Sin candidatos: con 9 granjas, «la octava» sería la 0009 y no la 0008. Se contesta
+        # con el número o el nombre, y lo resuelve el matching de siempre.
+        nuevo = {"campo": "Granja", "candidatos": [], "no_encontrada": veces + 1}
+        if not veces:
+            return _PedidoNoListo(
+                f'No encuentro la granja "{texto}". ¿Cuál es? Dime su número o su nombre.',
+                "No encuentro esa granja. ¿Cuál es?",
+                pendiente=nuevo,
+            )
+        vigentes = [f for f in self._farms() if f.get("Vigente") is not False]
+        lista = ", ".join(f"{f.get('Granja')} {f.get('Nombre')}" for f in vigentes)
+        return _PedidoNoListo(
+            f'Tampoco encuentro "{texto}". Tus granjas son: {lista}. Dime el número.',
+            "No la encuentro. Te enseño tus granjas. Dime el número.",
+            pendiente=nuevo,
+        )
+
+    def _silo_no_encontrado(self, granja, texto, silos):
+        """«El Robledal no tiene el silo 3. Tiene los silos 1 y 2. ¿En cuál van?»"""
+        codigos = sorted({str(s.get("Silo")) for s in silos if s.get("Silo") not in (None, "")},
+                         key=lambda c: (len(c), c))
+        nombre = self._nombre_granja(granja)
+        if not codigos:
+            return _PedidoNoListo(f'{nombre} no tiene el silo "{texto}". ¿En qué silo van?',
+                                  "Ese silo no existe. ¿En cuál van?")
+        tiene = f"el silo {codigos[0]}" if len(codigos) == 1 else f"los silos {self._lista(codigos)}"
+        return _PedidoNoListo(
+            f'{nombre} no tiene el silo "{texto}". Tiene {tiene}. ¿En cuál van?',
+            f"Ese silo no existe. Tiene {tiene}.",
+        )
 
     def _fecha_entrega(self, fecha_texto):
         """Opcional 6: fecha de entrega en YYYYMMDD.
@@ -897,6 +1069,18 @@ class PedidoPiensoAgent:
 
         if self.accion == "exit":
             self.set_message("Pedido cancelado. Hasta luego.", "Hasta luego.")
+            self.end_conversation()
+            return
+
+        if self.accion == "otro_agente":
+            # Brain elige agente con el mensaje siguiente: hay que repetir la frase.
+            inicio = ("Vale, dejo el pedido." if self._prev_parms().get("CambioAgente")
+                      else "Esto es para pedidos de pienso.")
+            self.set_message(
+                f"{inicio} Dime otra vez lo del recordatorio y te atiende el agente de "
+                "recordatorios.",
+                "Dime otra vez lo del recordatorio.",
+            )
             self.end_conversation()
             return
 
