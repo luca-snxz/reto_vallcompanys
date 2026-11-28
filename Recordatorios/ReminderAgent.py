@@ -1,3 +1,4 @@
+import copy
 import re
 from datetime import datetime, timedelta
 
@@ -16,8 +17,11 @@ RE_SALIR = re.compile(
     r"(?: por favor| del agente| de aqui| de recordatorios)*$"
 )
 RE_SI = re.compile(
-    r"^(?:si|vale|ok|okay|okey|confirmo|confirmar|confirmado|correcto|adelante|"
-    r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien)\b"
+    r"^(?:(?:pues|bueno|y|ah) )?"
+    r"(?:si+|vale|ok|okay|okey|confirmo|confirmar|confirmado|correcto|adelante|"
+    r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien|"
+    r"ponlo|ponla|ponmelo|ponmela|por supuesto|genial|estupendo|afirmativo|"
+    r"me parece bien|esta bien|igualmente)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
 # Palabras de salir dentro de una frase más larga («no, quiero salir»).
@@ -53,6 +57,30 @@ RE_CREAR = re.compile(
     r"\b(?:recuerda(?:me|melo|lo)?|avisa(?:me|melo)?|apunta(?:me|lo)?|anota(?:me|lo)?|"
     r"pon(?:me|lo)?|crea(?:me|lo)?|programa(?:me|lo)?)\b"
 )
+# R1: lo que es del agente de PedidoPienso. Brain solo elige agente al empezar la conversación
+# (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no se cierra, el granjero que
+# pide pienso se queda atrapado aquí. Lo decide el código con palabras clave, no el LLM.
+RE_OTRO_AGENTE = re.compile(r"\b(?:piensos?|kilos de|granjas?|silos?)\b")
+# Con estas palabras sí es un recordatorio aunque hable de pienso («recuérdame pedir pienso
+# mañana»). Mismas palabras que usa PedidoPienso para mandar al granjero aquí.
+RE_ES_RECORDATORIO = re.compile(
+    r"\b(?:recordatorios?|recuerdame|recuerdamelo|recordarme|recuerdes|recordar|acuerdate"
+    r"|alarmas?|alertas?|avisos?|avisame|avisamelo|avisarme|avises"
+    r"|despiertame|despertarme|despertador|temporizador)\b"
+)
+# Hablar del texto del aviso («que diga pedir pienso») tampoco es pedir pienso.
+RE_HABLA_DEL_TEXTO = re.compile(r"\b(?:texto|mensaje|que diga|que ponga)\b")
+
+# R6: en el resumen, qué frases cambian algo. Una frase suelta («te paso el plomo por
+# whatsapp») no cambia el recordatorio validado aunque el LLM la meta en el texto.
+RE_TONO = re.compile(r"\btono\b")
+RE_OTRO_DIA = re.compile(r"\b(?:hoy|semana|(?:en|dentro de) (?:un|una|\d+) dias?)\b")
+RE_CAMBIO_TEXTO = re.compile(
+    r"\b(?:texto|mensaje|que diga|que ponga|que sea|pon|ponle|cambia\w*|corrige\w*|"
+    r"en vez de|en lugar de|mejor|recuerda\w*|avisa\w*|llamalo|llamala|titulo|nombre|"
+    r"sustituye\w*|reemplaza\w*)\b"
+)
+
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
@@ -98,6 +126,8 @@ class ReminderAgent:
         self.delete_conversation_requested = False
         self.cancelar_id = ""             # id que se quiere cancelar en este mensaje
         self.cancelar_confirmado = False  # True solo tras «sí» a «¿Cancelo el #N?»
+        self.prefijo = ""                 # «No te he entendido.» delante del resumen (R6)
+        self.repetir_tal_cual = False     # resumen restaurado: no se vuelve a avisar de duplicados
 
     def end_conversation(self):
         """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
@@ -187,6 +217,101 @@ class ReminderAgent:
         texto = normalizar_frase(self.userMessageText)
         return bool(RE_NO.match(texto) or RE_DUDA.search(texto))
 
+    # ------------------------------------------------------------------
+    # R1: lo de PedidoPienso dicho aquí
+    # ------------------------------------------------------------------
+
+    def pide_otro_agente(self, texto):
+        """«Quiero pedir 5000 kilos de pienso»: es de PedidoPienso. Con «recuérdame», «avísame»,
+        «alarma», «recordatorio»… sigue siendo un recordatorio («recuérdame pedir pienso»)."""
+        return bool(
+            RE_OTRO_AGENTE.search(texto)
+            and not RE_ES_RECORDATORIO.search(texto)
+            and not RE_HABLA_DEL_TEXTO.search(texto)
+            and not RE_CANCELAR_UNO.search(texto)     # «cancela el de pedir pienso»
+        )
+
+    def hay_recordatorio_a_medias(self):
+        previo = self.prev_reminder()
+        return bool(previo["Fecha"] or previo["Hora"] or previo["Texto"]
+                    or self.prev_parms().get("PendienteHora"))
+
+    def cambio_de_agente(self, texto):
+        """R1. Devuelve lo decidido ('dejar', 'seguir', 'preguntar') o None (flujo normal).
+
+        Brain no cambia de agente a mitad de conversación y el agente no le puede pasar la
+        frase: hay que cerrar y pedir que la repita. Sin nada a medias se cierra ya. Con un
+        recordatorio a medias, antes se pregunta «¿Lo dejo?» y se guarda el estado de antes en
+        `CambioAgente` (como en PedidoPienso):
+        - «sí» / «déjalo» / «salir» / otra vez pienso -> 'dejar' (se cierra, nunca se crea);
+        - «no» -> 'seguir': vuelve al estado de antes tal cual (también al resumen);
+        - otra cosa («de la tarde») -> se sigue el recordatorio con esa frase, como si la
+          pregunta no se hubiera hecho.
+        """
+        cambio = self.prev_parms().get("CambioAgente")
+        if isinstance(cambio, dict):
+            if (RE_SALIR_PALABRA.search(texto) or self.es_salida() or self.pide_otro_agente(texto)
+                    or (self.es_afirmacion() and not self.es_negacion())):
+                return "dejar"
+            if self.es_negacion():
+                return "seguir"
+            self.prevState["ModelParms"] = copy.deepcopy(cambio.get("parms") or {})
+            self.prevState["Message_text"] = str(cambio.get("texto") or "")
+            self.prevState["Message_voice"] = str(cambio.get("voz") or "")
+            return None
+        parms = self.prev_parms()
+        if parms.get("PendienteCancelar") or str(parms.get("Estado") or "") == "REM_CANCEL":
+            return None  # habla de los ya creados («el de pedir pienso»)
+        if not self.pide_otro_agente(texto):
+            return None
+        return "preguntar" if self.hay_recordatorio_a_medias() else "dejar"
+
+    def aplicar_cambio_de_agente(self, decision):
+        parms = self.chatGPTResponse["ModelParms"]
+        cambio = self.prev_parms().get("CambioAgente")
+        if decision == "dejar":
+            self.set_estado("REM_EXIT")  # processResponse cierra la conversación
+            inicio = "Vale, dejo el recordatorio." if isinstance(cambio, dict) else "Esto es para recordatorios."
+            self.set_message(
+                f"{inicio} Dime otra vez lo del pienso y te atiende el agente de pedidos.",
+                "Dime otra vez lo del pienso.",
+            )
+        elif decision == "seguir":
+            self.chatGPTResponse["ModelParms"] = copy.deepcopy(cambio.get("parms") or {})
+            pregunta = str(cambio.get("texto") or "") or "Dime qué recordatorio quieres crear."
+            voz = str(cambio.get("voz") or "") or pregunta
+            self.set_message(f"Vale, seguimos. {pregunta}", f"Vale, seguimos. {voz}")
+            self.repetir_tal_cual = True  # el resumen guardado ya traía su aviso de duplicados
+        elif decision == "preguntar":
+            parms["Reminder"] = self.prev_reminder()
+            parms["CambioAgente"] = {
+                "parms": {k: copy.deepcopy(v) for k, v in self.prev_parms().items() if k != "CambioAgente"},
+                "texto": str(self.prevState.get("Message_text") or ""),
+                "voz": str(self.prevState.get("Message_voice") or ""),
+            }
+            self.set_estado("REM_CAPTURE")  # nunca REM_CONFIRM: un «sí» aquí no puede crear nada
+            self.set_message("Tienes un recordatorio a medias. ¿Lo dejo para el pedido de pienso?",
+                             "Tienes un recordatorio a medias. ¿Lo dejo?")
+
+    # ------------------------------------------------------------------
+    # R6: en el resumen, solo cambia lo que el usuario cambia
+    # ------------------------------------------------------------------
+
+    def trae_cambio(self, texto):
+        """True si la frase cambia algo del recordatorio: fecha, hora, tono o el texto dicho
+        claramente («que diga…», «cambia el texto…», «mejor…»)."""
+        original = fechas.quitar_acentos(self.userMessageText)
+        return bool(
+            fechas.hora_dicha(texto) is not None
+            or fechas.hora_suelta(texto) is not None
+            or fechas.minutos_relativos(texto) is not None
+            or fechas.dia_explicito(texto, original)
+            or RE_OTRO_DIA.search(texto)
+            or fechas.franja(texto, estricta=True)
+            or RE_TONO.search(texto)
+            or RE_CAMBIO_TEXTO.search(texto)
+        )
+
     def set_estado(self, estado, validado=False):
         parms = self.chatGPTResponse["ModelParms"]
         parms["Estado"] = estado
@@ -226,6 +351,11 @@ class ReminderAgent:
         if llm_estado not in self.VALID_STATES:
             llm_estado = ""
 
+        # R1: «quiero pedir 5000 kilos de pienso» es de PedidoPienso. Va antes que todo: un «sí»
+        # a «¿Lo dejo?» nunca crea nada. Si contesta otra cosa, cambia prevState al de antes.
+        texto = normalizar_frase(self.userMessageText)
+        cambio_agente = self.cambio_de_agente(texto)
+
         prev_estado = str(self.prev_parms().get("Estado") or "")
         reminder = self.merge_reminder(llm_parms.get("Reminder"))
 
@@ -240,10 +370,12 @@ class ReminderAgent:
             "Message_voice": self.texto_para_reloj(str(respuesta.get("Message_voice") or "")).strip(),
         }
         self.log("prev=%s llm=%s reminder=%s", prev_estado, llm_estado, reminder)
+        if cambio_agente:
+            self.aplicar_cambio_de_agente(cambio_agente)
+            return
 
         # Listar y cancelar (opcionales): el código reconoce también la petición, para no
         # depender de que el LLM no la confunda con «salir».
-        texto = normalizar_frase(self.userMessageText)
         llm_id = str((llm_parms.get("Reminder") or {}).get("ReminderId") or "").strip() \
             if isinstance(llm_parms.get("Reminder"), dict) else ""
         self.cancelar_id = llm_id if llm_id.isdigit() else ""
@@ -289,6 +421,14 @@ class ReminderAgent:
             self.chatGPTResponse["ModelParms"]["Reminder"] = self.prev_reminder()
             self.set_estado(llm_estado)
             return
+
+        # R6: en el resumen, una frase sin fecha, hora, tono ni cambio de texto claro («te paso
+        # el plomo por whatsapp») no toca el recordatorio validado, aunque el LLM lo cambie.
+        # Con «sí» se crea ese; con «no» se pregunta qué cambiar; con otra cosa, se repite.
+        resumen_sin_cambios = prev_estado == "REM_CONFIRM" and not self.trae_cambio(texto)
+        if resumen_sin_cambios:
+            reminder = self.prev_reminder()
+            self.chatGPTResponse["ModelParms"]["Reminder"] = reminder
 
         # «en 10 minutos», «dentro de 2 horas»: lo calcula el código desde ahora (no el LLM).
         # Salvo que sea parte del mensaje («mañana a las 8 que el camión llega en una hora»):
@@ -346,13 +486,17 @@ class ReminderAgent:
                 "Vale. ¿Qué quieres cambiar?",
             )
             return
-        if en_confirmacion and (llm_estado == "REM_CREATE" or self.es_afirmacion()):
+        if en_confirmacion and self.es_afirmacion():
+            # Solo un «sí» del usuario crea (regla 5): no basta con que el LLM proponga
+            # REM_CREATE ante una frase que no es una confirmación.
             self.set_estado("REM_CREATE", validado=True)
             return
 
         # Datos nuevos, corregidos o sin confirmar todavía -> resumen y confirmación.
         pantalla, voz = self.describir(resultado["instante"], reminder)
         self.set_estado("REM_CONFIRM", validado=True)
+        if resumen_sin_cambios:
+            self.prefijo = "No te he entendido."  # R6: se repite el mismo resumen
         # Lo que es parte del aviso no cuenta como otra hora: «dar de comer a las 2 vacas».
         frase = normalizar_frase(self.userMessageText)
         texto_aviso = normalizar_frase(reminder["Texto"])
@@ -605,7 +749,11 @@ class ReminderAgent:
         elif estado == "REM_CANCEL":
             self.handle_cancel_state()
         elif estado == "REM_CONFIRM":
-            self.avisar_coincidencias()  # solo lee de Brain: nunca crea nada
+            if not self.repetir_tal_cual:
+                self.avisar_coincidencias()  # solo lee de Brain: nunca crea nada
+            if self.prefijo:
+                self.set_message(f"{self.prefijo}\n{self.chatGPTResponse['Message_text']}",
+                                 f"{self.prefijo} {self.chatGPTResponse['Message_voice']}")
         # REM_WAITING_REQUEST, REM_CAPTURE, REM_CONFIRM: nunca se crea nada.
 
     def avisar_coincidencias(self):

@@ -10,6 +10,28 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Cambiar de agente desde Recordatorios, y el resumen solo cambia si se dice
+- Quién: epl1185 (Eric, vía Claude)
+- Decisión (R1 de `tools/escenarios.py`):
+  - Si la frase dicha a Recordatorios habla de pienso, piensos, «kilos de», granja o silo, y no
+    lleva recuérdame / avísame / alarma / recordatorio (ni es «cancela el de…» o habla del
+    texto del aviso), el código cierra la conversación y pide repetir la frase para que Brain
+    la dé a PedidoPienso. Lo decide el código, no el LLM.
+  - Con un recordatorio a medias, antes pregunta «¿Lo dejo?». Misma clave que PedidoPienso:
+    `CambioAgente` en `ModelParms` guarda el estado de antes. «Sí» / «déjalo» / «salir» ->
+    cierra sin crear; «no» -> vuelve al estado de antes tal cual (también al resumen, y el
+    «sí» siguiente crea); otra cosa -> sigue el recordatorio con esa frase. Mientras pregunta
+    el estado es `REM_CAPTURE`: un «sí» a «¿Lo dejo?» nunca crea.
+- Decisión (R6): en `REM_CONFIRM`, una frase sin fecha, hora, tono ni cambio de texto claro
+  («que diga…», «cambia el texto…», «mejor…», «recuérdame…») no toca el recordatorio
+  validado, aunque el LLM lo cambie: se repite el resumen con «No te he entendido.». Y solo
+  un «sí» reconocido por el código crea (antes bastaba con que el LLM propusiera
+  `REM_CREATE` si el recordatorio no cambiaba). Se aceptan más formas de decir que sí
+  («ponlo», «genial», «pues sí», «me parece bien»).
+- Por qué: los dos fallaban con el LLM real (`tools/escenarios.py --filtro R`). Cada uno tiene
+  tests sin red que fallan sin el arreglo (`tests/test_recordatorios.py`, `TestOtroAgente` y
+  `TestResumenSinCambios`).
+
 ## 2026-11-28: Cambiar de agente desde PedidoPienso, y mensajes que dan pistas
 - Quién: luca-snxz (Luca, vía Claude)
 - Contexto: en el reloj, «quiero poner un recordatorio» dicho a PedidoPienso seguía con el

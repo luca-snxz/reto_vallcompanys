@@ -93,7 +93,14 @@ momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que 
 
 Brain elige el agente con la primera frase y no lo cambia hasta que la conversación se
 cierra. Si al agente de pienso le piden un recordatorio, cierra él y pide repetir la frase,
-que ya va a Recordatorios; si había un pedido a medias, antes pregunta si lo deja.
+que ya va a Recordatorios; si había un pedido a medias, antes pregunta si lo deja. Al revés
+igual: si a Recordatorios le piden pienso («quiero pedir 5000 kilos de pienso»), cierra y pide
+repetir la frase (si hay un recordatorio a medias, antes pregunta si lo deja). «Recuérdame
+pedir pienso mañana» sí es un recordatorio.
+
+En el resumen de Recordatorios, solo un «sí» crea. Una frase que no cambia nada («te paso el
+plomo por whatsapp», dicha a otra persona) no toca el recordatorio: el agente dice que no la
+ha entendido y repite el resumen.
 
 ## Qué hay en cada carpeta
 
