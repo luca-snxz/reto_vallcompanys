@@ -10,6 +10,24 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
 - Por qué: …
 -->
 
+## 2026-11-28: Cada trozo de un pedido dividido cumple el programa por sí solo
+- Quién: luca-snxz (vía Claude), con el fallo que encontró Samuraky (Samuel)
+- Decisión:
+  - `opcionales.dividir_pedido` reparte en proporción: cada trozo lleva su parte de cada línea
+    (pienso y silo), con enteros, y siempre da los mismos trozos para el mismo pedido.
+  - `validaciones._dividir` valida además el programa de cada trozo por separado. Si alguno no
+    cumple, se rechaza el pedido: «Partido en 2 pedidos, cada uno tiene que cumplir el programa
+    por si solo. Faltan … kg de etapa …».
+  - La clave de cada trozo en `PedidosCreados` lleva su posición («1/3 …»).
+- Por qué: la regla opcional 2 pide que *cada* pedido generado cumpla todas las obligatorias.
+  Antes los trozos se cortaban en el orden de las líneas y, si el granjero decía primero el
+  pienso de la etapa siguiente, un trozo podía llevar solo ese pienso y no llegar al mínimo de
+  la etapa actual. Leemos la regla al pie de la letra: cada trozo se compara con el `Real` de
+  Brain, sin contar los trozos anteriores. Lo de la clave: dos trozos pueden ser iguales
+  (60000 kg en un silo son 3 de 20000) y, al reintentar tras un fallo a medias, el segundo se
+  daba por creado con el número del primero.
+- Tests: `tests/test_dividir_etapas.py` (fallan los 3 con el código anterior).
+
 ## 2026-11-28: `docs/plan.html` borrado
 - Quién: luca-snxz (vía Claude)
 - Decisión: se borra `docs/plan.html`, el plan visual del principio (PR #2).

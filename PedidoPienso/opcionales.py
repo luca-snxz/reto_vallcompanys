@@ -93,7 +93,12 @@ def total_kilos(pedido):
 def dividir_pedido(pedido, maximo=KILOS_MAX, minimo=KILOS_MIN):
     """Divide un pedido de mas de `maximo` kg en varios, a partes iguales, cada uno con total
     entre `minimo` y `maximo`. Si no hace falta dividir, devuelve [pedido]. Los hijos conservan
-    Granja, FechaPedido, LoteGranja y Observaciones."""
+    Granja, FechaPedido, LoteGranja y Observaciones.
+
+    Cada trozo lleva su parte de cada linea (el mismo pedido en pequeno). Asi tiene la misma
+    mezcla de etapas que el pedido entero y, si se puede, cumple el programa por si solo. Antes
+    se cortaba en el orden de las lineas y un trozo podia quedarse solo con el pienso de la
+    etapa siguiente (lo vio Samuel). Reparte con enteros: siempre da los mismos trozos."""
     try:
         items = [(g["Pienso"], l["Silo"], _kilos(l["Kilos"]))
                  for g in pedido["Lineas"] for l in g["LineasPienso"]]
@@ -110,19 +115,27 @@ def dividir_pedido(pedido, maximo=KILOS_MAX, minimo=KILOS_MIN):
     if min(objetivos) < minimo:
         return [pedido]  # no se puede cumplir el minimo: lo rechazara la validacion normal
 
-    idx = 0
+    restantes = [k for _, _, k in items]
+    total_restante = total
     hijos = []
-    for objetivo in objetivos:
-        grupos, falta = {}, objetivo
-        while falta > 0 and idx < len(items):
-            pienso, silo, kilos = items[idx]
-            usar = min(kilos, falta)
-            grupos.setdefault(pienso, []).append({"Kilos": str(usar), "Silo": silo})
-            falta -= usar
-            if usar == kilos:
-                idx += 1
-            else:
-                items[idx] = (pienso, silo, kilos - usar)
+    for t, objetivo in enumerate(objetivos):
+        if t == n - 1:
+            partes = list(restantes)
+        else:
+            # Parte proporcional de lo que queda de cada linea; los kilos sueltos del redondeo
+            # van a las lineas con mas decimales (y, si empatan, a la primera).
+            exactas = [k * objetivo for k in restantes]
+            partes = [e // total_restante for e in exactas]
+            sobran = objetivo - sum(partes)
+            orden = sorted(range(len(items)), key=lambda i: (-(exactas[i] % total_restante), i))
+            for i in orden[:sobran]:
+                partes[i] += 1
+        restantes = [r - p for r, p in zip(restantes, partes)]
+        total_restante -= objetivo
+        grupos = {}
+        for (pienso, silo, _), kilos in zip(items, partes):
+            if kilos > 0:
+                grupos.setdefault(pienso, []).append({"Kilos": str(kilos), "Silo": silo})
         hijo = copy.deepcopy({k: v for k, v in pedido.items() if k != "Lineas"})
         hijo["Lineas"] = [{"Pienso": p, "LineasPienso": ls} for p, ls in grupos.items()]
         hijos.append(hijo)
