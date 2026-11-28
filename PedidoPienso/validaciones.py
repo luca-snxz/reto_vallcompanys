@@ -6,10 +6,12 @@ y no hacen llamadas. Asi se pueden probar sin red.
 Los mensajes van sin tildes porque la fuente del reloj solo tiene ASCII.
 """
 
+import copy
 import math
 
 KILOS_MIN_PEDIDO = 5000
 KILOS_MAX_PEDIDO = 27000
+ERROR_BRAIN = "No puedo consultar los datos ahora. Prueba otra vez."
 
 
 def a_kilos(valor):
@@ -181,3 +183,95 @@ def validar_programa_engorde(pedido, rows, piensos):
             quedan = max(0, math.floor(maximo - real))
             errores.append(f"Etapa {etapa}: solo quedan {quedan} kg hasta el maximo.")
     return errores
+
+
+def normalizar_pedido(pedido):
+    """Copia del pedido con Granja, Lote y Pienso sin espacios, Silo normalizado y Kilos int."""
+    normalizado = copy.deepcopy(pedido)
+    for campo in ("Granja", "LoteGranja", "FechaPedido"):
+        normalizado[campo] = str(normalizado.get(campo) or "").strip()
+    for linea in normalizado.get("Lineas") or []:
+        linea["Pienso"] = str(linea.get("Pienso") or "").strip()
+        for reparto in linea.get("LineasPienso") or []:
+            reparto["Silo"] = normalizar_silo(reparto.get("Silo"))
+            kilos = a_kilos(reparto.get("Kilos"))
+            if kilos is not None:
+                reparto["Kilos"] = kilos
+    return normalizado
+
+
+def validar_lote(lote_pedido, lots):
+    """Regla 4: devuelve (lote, errores, pregunta, candidatos). Nunca elige entre varios."""
+    activos = [str(l.get("Lote")).strip() for l in lots or [] if l.get("Estado") is True]
+    if not activos:
+        return "", ["La granja no tiene ningun lote activo."], None, []
+    if lote_pedido in activos:
+        return lote_pedido, [], None, []
+    errores = [f"El lote {lote_pedido} no esta activo."] if lote_pedido else []
+    if len(activos) == 1:
+        return ("", errores, None, []) if lote_pedido else (activos[0], [], None, [])
+    pregunta = f"Hay {len(activos)} lotes activos: {', '.join(activos)}. Cual quieres?"
+    return "", errores, pregunta, activos
+
+
+def validar_pedido(pedido, brain_api):
+    """Aplica las reglas de negocio 1, 3, 4, 5, 6 y 8. No crea nada.
+
+    `pedido` llega con codigos oficiales (el matching ya esta hecho). Puede ser
+    el dict del pedido o la lista ModelParms["Pedido"].
+    """
+    resultado = {"ok": False, "errores": [], "pregunta": None, "lotes_candidatos": [], "pedido_normalizado": {}}
+    if isinstance(pedido, list):
+        if len(pedido) != 1:
+            resultado["errores"].append(
+                "Solo se puede pedir para una granja cada vez." if pedido else "No hay pedido."
+            )
+            return resultado
+        pedido = pedido[0]
+    pedido = normalizar_pedido(pedido or {})
+    resultado["pedido_normalizado"] = pedido
+    errores = resultado["errores"]
+    granja = pedido["Granja"]
+
+    if not granja:
+        errores.append("Falta la granja.")
+        return resultado
+    try:
+        farm = brain_api["get_farm"](granja)["farm"]
+    except Exception:
+        errores.append(f"La granja {granja} no existe.")
+        return resultado
+    if not farm or not farm.get("Vigente"):
+        errores.append(f"La granja {granja} no esta vigente.")
+        return resultado
+
+    try:
+        lote, errores_lote, pregunta, candidatos = validar_lote(
+            pedido["LoteGranja"], brain_api["get_farm_lots"](granja)["lots"]
+        )
+        pedido["LoteGranja"] = lote
+        errores.extend(errores_lote)
+        resultado["pregunta"] = pregunta
+        resultado["lotes_candidatos"] = candidatos
+
+        errores.extend(validar_kilos(pedido))
+        if pedido.get("Lineas"):
+            errores.extend(validar_silos(pedido, brain_api["get_farm_silos"](granja)["silos"]))
+            program = brain_api["get_farm_program"](granja)["program"]
+            piensos = brain_api["get_piensos"]()["piensos"]
+            tipo = str(farm.get("TipoGranja") or program.get("program_type") or "").strip().upper()
+            errores_catalogo = validar_catalogo(pedido, piensos, tipo)
+            errores.extend(errores_catalogo)
+            if not errores_catalogo:
+                rows = program.get("rows") or []
+                if tipo == "MADRES":
+                    errores.extend(validar_programa_madres(pedido, rows))
+                elif tipo == "ENGORDE":
+                    errores.extend(validar_programa_engorde(pedido, rows, piensos))
+                else:
+                    errores.append(f"Tipo de granja desconocido: {tipo or 'vacio'}.")
+    except Exception:
+        errores.append(ERROR_BRAIN)
+
+    resultado["ok"] = not errores and resultado["pregunta"] is None
+    return resultado

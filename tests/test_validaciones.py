@@ -11,6 +11,8 @@ from PedidoPienso.validaciones import (  # noqa: E402
     limites_etapa,
     validar_catalogo,
     validar_kilos,
+    validar_lote,
+    validar_pedido,
     validar_programa_engorde,
     validar_programa_madres,
     validar_silos,
@@ -216,6 +218,124 @@ class TestCatalogo(unittest.TestCase):
     def test_un_error_por_pienso_aunque_vaya_a_varios_silos(self):
         p = pedido(("M-01", [("3000", "1"), ("3000", "2")]))
         self.assertEqual(len(validar_catalogo(p, self.PIENSOS, "ENGORDE")), 1)
+
+
+class TestValidarLote(unittest.TestCase):
+    def lots(self, *activos, inactivos=("01",)):
+        return [{"Lote": l, "Estado": True} for l in activos] + [{"Lote": l, "Estado": False} for l in inactivos]
+
+    def test_sin_lote_activo(self):
+        lote, errores, pregunta, _ = validar_lote("", self.lots())
+        self.assertEqual((lote, len(errores), pregunta), ("", 1, None))
+
+    def test_un_lote_activo_se_rellena(self):
+        self.assertEqual(validar_lote("", self.lots("03")), ("03", [], None, []))
+
+    def test_varios_lotes_activos_pregunta(self):
+        lote, errores, pregunta, candidatos = validar_lote("", self.lots("03", "04"))
+        self.assertEqual((lote, errores, candidatos), ("", [], ["03", "04"]))
+        self.assertIn("03", pregunta)
+
+    def test_varios_lotes_y_el_usuario_ya_eligio(self):
+        self.assertEqual(validar_lote("04", self.lots("03", "04")), ("04", [], None, []))
+
+    def test_lote_inactivo_rechazado(self):
+        lote, errores, _, _ = validar_lote("01", self.lots("03"))
+        self.assertEqual((lote, len(errores)), ("", 1))
+
+
+def brain_falso(farm=None, lots=None, silos=None, program=None, piensos=None):
+    def get_farm(granja):
+        if farm is None:
+            raise RuntimeError("404")
+        return {"farm": farm}
+
+    return {
+        "get_farm": get_farm,
+        "get_farm_lots": lambda g: {"count": len(lots or []), "lots": lots or []},
+        "get_farm_silos": lambda g: {"count": len(silos or []), "silos": silos or []},
+        "get_farm_program": lambda g: {"program": program or {}},
+        "get_piensos": lambda: {"count": len(piensos or []), "piensos": piensos or []},
+    }
+
+
+class TestValidarPedido(unittest.TestCase):
+    FARM_ENGORDE = {"Granja": "0004", "Nombre": "Los Olivos", "TipoGranja": "ENGORDE", "Localidad": "", "Vigente": True}
+    SILOS = [{"Granja": "0004", "Silo": 1, "Capacidad": 10000}, {"Granja": "0004", "Silo": 2, "Capacidad": 10000}]
+    PROGRAMA = {"program_type": "ENGORDE", "farm": "0004", "rows": [
+        fila_engorde(3, "CC-31", 12700), fila_engorde(4, "CC-41", 0),
+    ]}
+
+    def brain(self, farm=FARM_ENGORDE, lots=None):
+        lots = lots if lots is not None else [{"Lote": "03", "Estado": True}]
+        return brain_falso(farm, lots, self.SILOS, self.PROGRAMA, PIENSOS_ENGORDE)
+
+    def test_pedido_valido_normalizado(self):
+        r = validar_pedido(pedido(("CC-31", [("6000", "01")])), self.brain())
+        self.assertTrue(r["ok"], r["errores"])
+        self.assertEqual(r["pedido_normalizado"]["LoteGranja"], "03")
+        self.assertEqual(r["pedido_normalizado"]["Lineas"][0]["LineasPienso"][0], {"Kilos": 6000, "Silo": "1"})
+
+    def test_acepta_la_lista_de_modelparms(self):
+        self.assertTrue(validar_pedido([pedido(("CC-31", [("6000", "1")]))], self.brain())["ok"])
+
+    def test_varias_granjas_rechazado(self):
+        r = validar_pedido([pedido(("CC-31", [("6000", "1")])), pedido(("CC-31", [("6000", "1")]))], self.brain())
+        self.assertFalse(r["ok"])
+        self.assertEqual(len(r["errores"]), 1)
+
+    def test_checklist_1_granja_no_vigente(self):
+        r = validar_pedido(pedido(("CC-31", [("6000", "1")])), self.brain(farm=dict(self.FARM_ENGORDE, Vigente=False)))
+        self.assertFalse(r["ok"])
+        self.assertIn("no esta vigente", r["errores"][0])
+
+    def test_granja_inexistente(self):
+        r = validar_pedido(pedido(("CC-31", [("6000", "1")])), brain_falso(farm=None))
+        self.assertFalse(r["ok"])
+        self.assertIn("no existe", r["errores"][0])
+
+    def test_checklist_2_varios_lotes_pregunta_sin_elegir(self):
+        lots = [{"Lote": "03", "Estado": True}, {"Lote": "04", "Estado": True}]
+        r = validar_pedido(pedido(("CC-31", [("6000", "1")])), self.brain(lots=lots))
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["errores"], [])
+        self.assertEqual(r["lotes_candidatos"], ["03", "04"])
+        self.assertEqual(r["pedido_normalizado"]["LoteGranja"], "")
+
+    def test_sin_lote_activo(self):
+        r = validar_pedido(pedido(("CC-31", [("6000", "1")])), self.brain(lots=[{"Lote": "01", "Estado": False}]))
+        self.assertFalse(r["ok"])
+
+    def test_checklist_3_supera_capacidad_silo(self):
+        r = validar_pedido(pedido(("CC-31", [("6000", "1"), ("4001", "1")])), self.brain())
+        self.assertFalse(r["ok"])
+        self.assertTrue(any("capacidad" in e for e in r["errores"]))
+
+    def test_checklist_4_pienso_de_etapa_no_permitida(self):
+        r = validar_pedido(pedido(("CC-41", [("6000", "1")])), self.brain())
+        self.assertFalse(r["ok"])
+        self.assertTrue(any("Faltan" in e for e in r["errores"]))
+
+    def test_checklist_5_menos_de_5000(self):
+        r = validar_pedido(pedido(("CC-31", [("4000", "1")])), self.brain())
+        self.assertFalse(r["ok"])
+        self.assertTrue(any("minimo" in e for e in r["errores"]))
+
+    def test_pienso_de_madres_en_granja_engorde(self):
+        piensos = PIENSOS_ENGORDE + [{"Pienso": "M-01", "Descripcion": "", "Principal": True, "Medicado": False, "Etapa": None}]
+        brain = brain_falso(self.FARM_ENGORDE, [{"Lote": "03", "Estado": True}], self.SILOS, self.PROGRAMA, piensos)
+        self.assertFalse(validar_pedido(pedido(("M-01", [("6000", "1")])), brain)["ok"])
+
+    def test_error_de_brain_no_da_ok(self):
+        brain = self.brain()
+        brain["get_farm_silos"] = lambda g: (_ for _ in ()).throw(RuntimeError("timeout"))
+        r = validar_pedido(pedido(("CC-31", [("6000", "1")])), brain)
+        self.assertFalse(r["ok"])
+
+    def test_no_modifica_el_pedido_original(self):
+        original = pedido(("CC-31", [("6000", "01")]))
+        validar_pedido(original, self.brain())
+        self.assertEqual(original["Lineas"][0]["LineasPienso"][0], {"Kilos": "6000", "Silo": "01"})
 
 
 if __name__ == "__main__":
