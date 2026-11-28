@@ -25,9 +25,9 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   | Persona | Rama | Bloques | Archivos que son suyos |
   |---|---|---|---|
   | Luca | `luca` | P1 + P5: prompt, máquina de estados, crear pedido, integración y pruebas con el reloj | `PedidoPienso/PedidoPiensoAgent.py`, `PedidoPienso/PedidoPiensoPrompt.py` |
-  | Eric | `eric` | P3 + P4: reglas de negocio (granja, lote, silos, kilos, programa MADRES/ENGORDE) con tests | `PedidoPienso/validaciones.py`, `tests/test_validaciones.py` |
+  | Eric | `eric` | R1 → R2: agente Recordatorios completo; después T3 (tests de checklist) | `Recordatorios/*` |
   | Héctor | `hector` | T2 + P2: datos reales de Brain y matching voz → código; después P6 (opcionales de pienso) | `tools/datos.py`, `docs/datos/`, `PedidoPienso/matching.py`, `tests/test_matching.py` |
-  | Samuel | `samuel` | R1 → R2: agente Recordatorios completo; después T3 (tests de checklist) | `Recordatorios/*` |
+  | Samuel | `samuel` | P3 + P4: reglas de negocio (granja, lote, silos, kilos, programa MADRES/ENGORDE) con tests | `PedidoPienso/validaciones.py`, `tests/test_validaciones.py` |
 - Detalle de cada tarea: `docs/tareas/<usuario-github>.md`.
 - Por qué: los 4 estamos en la misma mesa; cada uno tiene archivos propios y no se pisan.
 
@@ -52,7 +52,7 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   # todas devuelven:
   {"estado": "ok" | "varios" | "ninguno", "valor": "0009" | None, "candidatos": [{"valor": "0009", "texto": "0009 - Los Olivos"}]}
   ```
-- Validación (Eric, `PedidoPienso/validaciones.py`): recibe un pedido con códigos ya oficiales.
+- Validación (Samuel, `PedidoPienso/validaciones.py`): recibe un pedido con códigos ya oficiales.
   ```python
   validar_pedido(pedido, brain_api) -> {
       "ok": bool,

@@ -240,7 +240,7 @@ const decs=[
 ];
 document.getElementById('decs').innerHTML=decs.map((d,i)=>`<div class="dec"><div class="st">Pendiente · ${i+1} de 6</div><h3>${d[0]}</h3><p>${d[1]}</p></div>`).join('');
 
-const team=[['Luca','luca','P1 + P5 · prompt, estados, crear pedido y servidor del reloj'],['Eric','eric','P3 + P4 · reglas de negocio de PedidoPienso'],['Héctor','hector','T2 + P2 · datos de Brain y matching, luego P6'],['Samuel','samuel','R1 → R2 · agente Recordatorios, luego T3']];
+const team=[['Luca','luca','P1 + P5 · prompt, estados, crear pedido y servidor del reloj'],['Eric','eric','R1 → R2 · agente Recordatorios, luego T3'],['Héctor','hector','T2 + P2 · datos de Brain y matching, luego P6'],['Samuel','samuel','P3 + P4 · reglas de negocio de PedidoPienso']];
 document.getElementById('team').innerHTML=team.map(t=>`<tr><td>${t[0]}</td><td><code>${t[1]}</code></td><td>${t[2]}</td></tr>`).join('');
 }
 </script>

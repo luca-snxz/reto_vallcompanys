@@ -152,9 +152,9 @@ token de ngrok. Detalle en `docs/DECISIONS.md`.
 | Persona | GitHub | Rama personal | Área asignada | Memoria |
 |---|---|---|---|---|
 | Luca | luca-snxz | `luca` | PedidoPienso: prompt, estados, crear pedido + servidor del reloj | `docs/log/luca-snxz.md` |
-| Eric | epl1185 | `eric` | PedidoPienso: reglas de negocio (`validaciones.py`) | `docs/log/epl1185.md` |
+| Eric | epl1185 | `eric` | Agente Recordatorios completo | `docs/log/epl1185.md` |
 | Héctor | RecklessCat55 | `hector` | Datos de Brain + matching (`matching.py`), después opcionales de pienso | `docs/log/RecklessCat55.md` |
-| Samuel | Samuraky | `samuel` | Agente Recordatorios completo | `docs/log/Samuraky.md` |
+| Samuel | Samuraky | `samuel` | PedidoPienso: reglas de negocio (`validaciones.py`) | `docs/log/Samuraky.md` |
 
 Reparto decidido el 2026-11-28 (por agentes). La tarea detallada de cada uno está en
 `docs/tareas/<usuario-github>.md` y lo común en `docs/tareas/COMUN.md`.
