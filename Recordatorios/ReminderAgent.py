@@ -155,7 +155,8 @@ class ReminderAgent:
     def describir(self, instante, reminder):
         """Resumen corto para pantalla y voz."""
         texto = reminder["Texto"]
-        etiqueta = f"«{texto}»" if texto else "Alarma sin texto"
+        # Comillas rectas: el reloj no puede dibujar « » (las muestra como "?").
+        etiqueta = f'"{texto}"' if texto else "Alarma sin texto"
         pantalla = (
             f"{etiqueta}\n{fechas.fecha_legible(instante)} a las "
             f"{fechas.hora_legible(instante)}, {reminder['Tono']}."
@@ -195,8 +196,8 @@ class ReminderAgent:
                 "Validado": "No",
                 "Reminder": reminder,
             },
-            "Message_text": str(respuesta.get("Message_text") or "").strip(),
-            "Message_voice": str(respuesta.get("Message_voice") or "").strip(),
+            "Message_text": self.texto_para_reloj(str(respuesta.get("Message_text") or "")).strip(),
+            "Message_voice": self.texto_para_reloj(str(respuesta.get("Message_voice") or "")).strip(),
         }
         self.log("prev=%s llm=%s reminder=%s", prev_estado, llm_estado, reminder)
 
@@ -442,7 +443,14 @@ class ReminderAgent:
     def should_end_conversation_after_create(self, created_result):
         return True
 
+    @staticmethod
+    def texto_para_reloj(texto):
+        """El reloj muestra « » como "?" (watch_ui.cpp, asciiTextForNativeFont)."""
+        return (texto or "").replace("«", '"').replace("»", '"')
+
     def set_message(self, text, voice_text=None):
+        text = self.texto_para_reloj(text)
+        voice_text = self.texto_para_reloj(voice_text) if voice_text else voice_text
         message_text = (text or "").strip() or "Indicame que necesitas."
         message_voice = (voice_text or message_text).strip() or message_text
         self.chatGPTResponse["Message_text"] = message_text

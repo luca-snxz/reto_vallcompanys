@@ -380,5 +380,30 @@ class TestArreglosPruebasReales(unittest.TestCase):
         self.assertTrue(fechas.varias_horas(n("regar a las 17 y comer a las 20")))
 
 
+class TestTextoParaReloj(unittest.TestCase):
+    """El reloj no dibuja « » (watch_ui.cpp, asciiTextForNativeFont): nunca deben llegarle."""
+
+    def sin_comillas_latinas(self, r):
+        for campo in ("reply", "voice_reply"):
+            self.assertNotIn("«", r[campo])
+            self.assertNotIn("»", r[campo])
+
+    def test_resumen_usa_comillas_rectas(self):
+        r, _ = turno("x", llm(texto="regar", fecha="20-08-2027", hora="17:00"))
+        self.assertIn('"regar"', r["reply"])
+        self.sin_comillas_latinas(r)
+
+    def test_creado_usa_comillas_rectas(self):
+        previo = llm("REM_CONFIRM", "regar", "20-08-2027", "17:00")
+        r, _ = turno("sí", llm("REM_CREATE", "regar", "20-08-2027", "17:00"), previo)
+        self.assertIn('"regar"', r["reply"])
+        self.sin_comillas_latinas(r)
+
+    def test_mensaje_del_llm_se_limpia(self):
+        r, _ = turno("hola", llm("REM_WAITING_REQUEST", msg="Di «salir» para terminar."))
+        self.assertIn('"salir"', r["reply"])
+        self.sin_comillas_latinas(r)
+
+
 if __name__ == "__main__":
     unittest.main()
