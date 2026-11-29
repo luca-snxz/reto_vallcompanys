@@ -86,7 +86,9 @@ voz es fácil pedir lo mismo dos veces. Solo avisa; decide el usuario con su sí
 Además lista los recordatorios pendientes («¿qué recordatorios tengo?»), o solo los de un día
 («¿qué tengo mañana?», «¿tengo algo el viernes?», «¿qué hay el 5 de diciembre?»), y los cancela
 por número o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
-encajan, pregunta cuál.
+encajan, pregunta cuál. Solo cancela el que ha preguntado y solo con un «sí» del usuario o una
+orden clara («bórralo»): si contesta con otro número («vale, cancela el 13»), pregunta por ese,
+y si contesta con una pregunta, vuelve a preguntar. Que el LLM proponga cancelar no basta.
 
 También mueve uno que ya existe: «pasa el de regar a las 10», «retrasa el de vacunar media
 hora», «adelántalo una hora», «mueve el 14 al viernes». Pregunta antes («¿Muevo "regar" de las
