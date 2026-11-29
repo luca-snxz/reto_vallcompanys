@@ -32,7 +32,13 @@ STOPWORDS = {
     "numero", "n", "num", "para", "con", "por", "favor", "quiero", "es", "ese", "esa",
     "un", "una", "que", "se", "llama", "codigo", "numerito",
     "kilos", "kilo", "quilos", "kg", "mil", "toneladas", "pedido", "pide", "pon", "echa", "manda",
+    # F2-13: palabras de otros campos que restaban puntos al pienso («CC-41 lote 3» preguntaba).
+    "lote", "lotes", "etapa", "sitja", "kilitos", "quilitos", "kilogramos", "kgs",
 }
+# Palabras corrientes que también salen en el nombre de una granja. Se quitan de lo que dice
+# el usuario, no del nombre: «quiero más pienso para la granja 3» dudaba entre la 0003 y
+# Mas del Sol (F2-13). «Mas del Sol» sigue saliendo por «sol».
+PALABRAS_CORRIENTES = {"mas"}
 
 UNIDADES = {
     "cero": 0, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
@@ -41,6 +47,10 @@ UNIDADES = {
     "diecinueve": 19, "veinte": 20, "veintiuno": 21, "veintidos": 22, "veintitres": 23,
     "veinticuatro": 24, "veinticinco": 25, "veintiseis": 26, "veintisiete": 27,
     "veintiocho": 28, "veintinueve": 29,
+    # Catalán (F2-13): «granja nou» o «sitja quatre» daban «no encuentro». La «u» va aparte
+    # (_u_catalana): suelta no es un número.
+    "dues": 2, "quatre": 4, "cinc": 5, "sis": 6, "set": 7, "vuit": 8, "nou": 9, "deu": 10,
+    "dotze": 12, "tretze": 13,
 }
 DECENAS = {
     "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70,
@@ -61,7 +71,8 @@ ORDINALES_ELECCION = {
 # «ge» y «g»: la voz cambia «CC» por «GC» (registros del reloj); ver _letras_voz.
 LETRAS = {"ce": "c", "ele": "l", "eme": "m", "ge": "g"}
 # Palabras tras un número que lo marcan como cantidad («6000 kilos»), no como código.
-CANTIDAD = {"kilos", "kilo", "quilos", "kg", "kgs", "mil", "toneladas", "tonelada"}
+CANTIDAD = {"kilos", "kilo", "quilos", "kg", "kgs", "mil", "toneladas", "tonelada",
+            "kilitos", "quilitos", "kilogramos"}  # «5.000 kilitos» (registro del reloj, 29/11)
 # La voz transcribe «silo» como «siglo» y entonces escribe el número en romanos («siglo XIII»).
 SILO = {"silo", "silos", "siglo", "siglos"}
 ROMANO = re.compile(r"(x{0,3})(ix|iv|v?i{0,3})")
@@ -100,8 +111,10 @@ def _romanos_tras_silo(tokens):
             for i, t in enumerate(tokens)]
 
 
-def _numeros_en_letra(tokens):
-    """Convierte 'treinta y uno' -> '31', 'cero nueve' -> '09'. Deja el resto igual."""
+def _numeros_en_letra(tokens, ordinales=True):
+    """Convierte 'treinta y uno' -> '31', 'cero nueve' -> '09'. Deja el resto igual.
+    Con ordinales=False, «el segundo» se queda en palabra: fuera de una elección no es el
+    pienso CL-02 ni la granja 0002 (F2-13). Para el silo sí vale («el segundo silo»)."""
     salida = []
     i = 0
     while i < len(tokens):
@@ -123,7 +136,7 @@ def _numeros_en_letra(tokens):
                 salida.append(digitos)
             else:
                 salida.append(str(valor))
-        elif tok in ORDINALES:
+        elif tok in ORDINALES and ordinales:
             salida.append(str(ORDINALES[tok]))
         else:
             salida.append(tok)
@@ -131,9 +144,44 @@ def _numeros_en_letra(tokens):
     return salida
 
 
+def _deletreo(texto, minimo=2):
+    """'cece' -> ('cc', ''), 'ceea' -> ('c', 'ea'): nombres de letra seguidos (ce, ele, eme,
+    ge) desde el principio, y lo que sobra. None si no empieza por `minimo` nombres o más."""
+    letras, resto = "", texto
+    while True:
+        nombre = next((n for n in LETRAS if resto.startswith(n)), None)
+        if not nombre:
+            break
+        letras += LETRAS[nombre]
+        resto = resto[len(nombre):]
+    return (letras, resto) if len(letras) >= minimo else None
+
+
+def _letras_deletreadas(tokens):
+    """La voz deletrea «C.E.C.E.21» (registro del reloj del 29/11, dos veces: preguntaba
+    «¿Qué pienso: CC-21?») o lo pega («cece 41», que no se entendía). Es «cc»: varias letras
+    sueltas seguidas se leen como nombres de letra (c + e = «ce»)."""
+    salida, i = [], 0
+    while i < len(tokens):
+        j = i
+        while j < len(tokens) and len(tokens[j]) == 1 and tokens[j].isalpha():
+            j += 1
+        leido = _deletreo("".join(tokens[i:j]), minimo=1) if j - i >= 2 else None
+        if leido:
+            salida.append(leido[0])
+            salida.extend(leido[1])
+            i = j
+            continue
+        tok = tokens[i]
+        leido = _deletreo(tok) if tok.isalpha() and len(tok) >= 4 else None
+        salida.append(leido[0] if leido and not leido[1] else tok)
+        i += 1
+    return salida
+
+
 def _juntar_letras(tokens):
     """'ce ce' -> 'cc' (letras sueltas consecutivas se pegan)."""
-    tokens = [LETRAS.get(t, t) for t in tokens]
+    tokens = [LETRAS.get(t, t) for t in _letras_deletreadas(tokens)]
     salida = []
     for tok in tokens:
         if salida and len(tok) == 1 and tok.isalpha() and len(salida[-1]) <= 3 \
@@ -161,14 +209,14 @@ def _u_catalana(tokens):
     return salida
 
 
-def _tokens_normalizados(texto):
+def _tokens_normalizados(texto, ordinales=True):
     tokens = _romanos_tras_silo(_u_catalana(_tokens(texto)))
-    return _juntar_letras(_numeros_en_letra(tokens))
+    return _juntar_letras(_numeros_en_letra(tokens, ordinales))
 
 
-def _analizar(texto):
+def _analizar(texto, ordinales=True):
     """Devuelve (palabras, numeros) del texto del usuario, ya normalizados."""
-    tokens = _tokens_normalizados(texto)
+    tokens = _tokens_normalizados(texto, ordinales)
     palabras = [t for t in tokens if t.isalpha() and t not in STOPWORDS and t != "y"]
     numeros = [int(t) for t in tokens if t.isdigit()]
     return palabras, numeros
@@ -183,22 +231,66 @@ def _numeros_sueltos(texto):
 
 # Tras estas palabras el número es de otra cosa: «granja 9 silo 2» no es la granja 0002.
 NO_ES_GRANJA = SILO | {"sitja", "sitjas", "lote", "lotes", "etapa", "etapas", "tono"}
+GRANJA = {"granja", "granjas", "granges"}
+
+
+def _letras_de_pienso(tok):
+    """«cc», «cl», «cm» o como los cambia la voz («fc», «cf», «gc»...): el número que sigue es
+    el del pienso. F2-13: «5000 kilos de CL-02» daba la granja 0002 sin preguntar."""
+    if not (tok.isalpha() and len(tok) == 2):
+        return False
+    return tok.translate(_LETRAS_COMO_C).replace("g", "c") in {"cc", "cl", "cm"}
+
+
+def _es_de_otro_campo(tokens, i):
+    """¿El número tokens[i] es una cantidad («6000 kilos», «seis mil») o el de un pienso
+    («CL-02»)? Entonces no es ni granja, ni silo, ni lote."""
+    return (i + 1 < len(tokens) and tokens[i + 1] in CANTIDAD) or (i > 0 and _letras_de_pienso(tokens[i - 1]))
 
 
 def _numeros_de_granja(texto):
     """(números que pueden ser la granja, todos los sueltos). Ni cantidades ni los que van tras
     «silo», «lote»... Si alguno va justo tras «granja», solo esos son la granja; los demás
     sueltos se devuelven aparte para la comprobación de «granja 9 y 2500»."""
-    tokens = _tokens_normalizados(texto)
+    tokens = _tokens_normalizados(texto, ordinales=False)  # «el segundo» no es la 0002
     tras_granja, otros = [], []
     for i, t in enumerate(tokens):
-        if not t.isdigit() or (i + 1 < len(tokens) and tokens[i + 1] in CANTIDAD):
+        if not t.isdigit() or _es_de_otro_campo(tokens, i):
             continue
         anterior = tokens[i - 1] if i else ""
         if anterior in NO_ES_GRANJA:
             continue
-        (tras_granja if anterior in ("granja", "granjas") else otros).append(int(t))
+        # «granja 3 y 4», «granja 9 o 2»: el segundo número también es una granja y hay que
+        # preguntar cuál (regla 1). Antes solo contaba el 3 y salía la 0003 (F2-13).
+        encadenado = (i >= 2 and anterior in ("y", "o", "u", "ni") and tokens[i - 2].isdigit()
+                      and int(tokens[i - 2]) in tras_granja)
+        (tras_granja if anterior in GRANJA or encadenado else otros).append(int(t))
     return (tras_granja or otros), tras_granja + otros
+
+
+# Tras estas palabras el número no es del silo: «silo 2 lote 3» no duda entre el 2 y el 3.
+NO_ES_SILO = GRANJA | {"lote", "lotes", "etapa", "etapas", "tono"}
+
+
+def _numeros_de_silo(texto):
+    """Números que pueden ser el silo. F2-13: «seis mil kilos» daba el silo 6 (la cantidad en
+    letra) y «silo 2 de la granja 3» o «silo 2 lote 3» preguntaban «¿2 o 3?»."""
+    tokens = _tokens_normalizados(texto)
+    return [int(t) for i, t in enumerate(tokens)
+            if t.isdigit() and not _es_de_otro_campo(tokens, i)
+            and not (i > 0 and tokens[i - 1] in NO_ES_SILO)]
+
+
+# Tras estas palabras el número no es del pienso («CC-41 silo 2» no es también el CL-02).
+NO_ES_PIENSO = NO_ES_SILO | NO_ES_GRANJA
+
+
+def _numeros_de_pienso(tokens):
+    """Ni cantidades ni los números de silo, granja, lote o etapa (F2-13: «pienso 41 silo 2»
+    o «CC-21 silo 22» preguntaban entre dos piensos)."""
+    return [int(t) for i, t in enumerate(tokens)
+            if t.isdigit() and not (i + 1 < len(tokens) and tokens[i + 1] in CANTIDAD)
+            and not (i > 0 and tokens[i - 1] in NO_ES_PIENSO)]
 
 
 def _pedir_confirmacion(resultado):
@@ -284,13 +376,63 @@ def indice_ordinal(texto, n):
     return None
 
 
+# --------------------------------------------------------------------------- lote
+
+MESES = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7,
+    "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
+    # catalán
+    "gener": 1, "febrer": 2, "marc": 3, "maig": 5, "juny": 6, "juliol": 7, "agost": 8,
+    "setembre": 9, "novembre": 11, "desembre": 12,
+}
+NO_ES_LOTE = SILO | GRANJA | {"sitja", "sitjas", "etapa", "etapas", "tono"}
+
+
+def resolver_lote(texto, candidatos):
+    """Lote entre los ofrecidos en «¿Qué lote? 02 (entró 12/09/2025) o 03 (entró 18/06/2026)».
+    candidatos = [{"valor": "02", "texto": "Lote 02 (entró 12/09/2025)"}, ...].
+
+    'el 3', 'lote tres', 'el tercero' -> '03'; 'el de junio' -> el que entró en junio (la voz
+    del reloj lo pregunta así). F2-13: antes contaban todos los números de la frase, y «El
+    tercero, dos» (lote 3, silo 2) daba el lote 02; «el de junio» dependía del LLM. Ni los
+    kilos, ni el silo, ni la granja son el lote. El ordinal de la lista («el segundo» = la
+    segunda opción) lo mira antes el agente con indice_ordinal."""
+    if _vacio(texto):
+        return {"estado": "ninguno", "valor": None, "candidatos": []}
+    tokens = _tokens_normalizados(texto)
+    tras_lote, otros = [], []
+    for i, t in enumerate(tokens):
+        if not t.isdigit() or _es_de_otro_campo(tokens, i):
+            continue
+        anterior = tokens[i - 1] if i else ""
+        if anterior in NO_ES_LOTE:
+            continue
+        (tras_lote if anterior in ("lote", "lotes", "lot") else otros).append(int(t))
+    numeros = tras_lote or otros
+    meses = {MESES[t] for t in tokens if t in MESES}
+    puntuados = []
+    for c in candidatos:
+        valor = str(c.get("valor", "")).strip()
+        if not valor:
+            continue
+        fecha = re.search(r"\d{1,2}/(\d{1,2})/\d{4}", str(c.get("texto") or ""))
+        por_numero = valor.isdigit() and int(valor) in numeros
+        por_mes = bool(fecha) and int(fecha.group(1)) in meses
+        puntuados.append((1.0 if por_numero or por_mes else 0.0, valor, c.get("texto") or valor))
+    return _decidir(puntuados)
+
+
 # --------------------------------------------------------------------------- granja
+
+# Brain guarda la localidad en catalán; mucha gente la dice en castellano (F2-13).
+LOCALIDAD_EN_CASTELLANO = {"lerida": "lleida", "gerona": "girona"}
 
 def resolver_granja(texto, farms):
     """'granja 9' / 'la nueve' / 'los olivos' -> '0009'."""
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
-    palabras, _ = _analizar(texto)
+    palabras, _ = _analizar(texto, ordinales=False)
+    palabras = [LOCALIDAD_EN_CASTELLANO.get(p, p) for p in palabras if p not in PALABRAS_CORRIENTES]
     numeros, sueltos = _numeros_de_granja(texto)  # ni 'seis mil kilos' ni 'silo 2' son la granja
     vocab = set()
     for farm in farms:
@@ -317,6 +459,12 @@ def resolver_granja(texto, farms):
 
     # Las palabras solo cuentan si se parecen a alguna granja; si no, son ruido ('con', 'kilos'...).
     palabras_utiles = any(t >= MIN_SCORE for _, _, _, t in datos)
+    if numeros and palabras_utiles and not any(ok for _, _, ok, _ in datos) \
+            and not GRANJA & set(_tokens(texto)):
+        # F2-13: el nombre y un número que no es de ninguna granja ni va tras «granja»
+        # («6000 de CC-41 para Los Olivos»): el número es de otra cosa y no contradice nada.
+        # Antes se quedaba en 0,65 y preguntaba «¿Qué granja: 0009?» sin motivo.
+        numeros = []
     puntuados = []
     for codigo, etiqueta, codigo_ok, texto_score in datos:
         if numeros and palabras_utiles:
@@ -394,6 +542,10 @@ def resolver_pienso(texto, piensos):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
     partes = _partir_alternativa(texto)
+    if partes and partes[1].strip() and partes[0].split()[:1] == ["no"]:
+        # «No CC-31 sino CC-32»: es una corrección, quiere el segundo (F2-13: preguntaba
+        # «¿Qué pienso: CC-31?», justo el que acababa de descartar).
+        return _resolver_pienso(partes[1], piensos)
     if partes and partes[1].strip():
         primero = _resolver_pienso(partes[0], piensos)
         if primero["estado"] != "ninguno":
@@ -405,7 +557,8 @@ def resolver_pienso(texto, piensos):
 def _resolver_pienso(texto, piensos):
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
-    palabras, numeros = _analizar(texto)
+    palabras, _ = _analizar(texto, ordinales=False)  # «el primero» no es el CL-01 (F2-13)
+    numeros = _numeros_de_pienso(_tokens_normalizados(texto, ordinales=False))
     vocab = set()
     prefijos = set()
     for pienso in piensos:
@@ -442,6 +595,10 @@ def _resolver_pienso(texto, piensos):
             score = 0.0
         puntuados.append((score, codigo, etiqueta))
     resultado = _decidir(puntuados)
+    if not palabras and numeros and all(n < 10 for n in numeros):
+        # F2-13: un «1», «2» o «3» suelto daba CL-01/02/03 sin preguntar, y suele ser otra
+        # cosa (el silo, el lote) que el LLM ha puesto en el pienso. «CL 1» sí vale.
+        corregido = True
     return _pedir_confirmacion(resultado) if corregido else resultado
 
 
@@ -451,7 +608,8 @@ def resolver_silo(texto, silos):
     """'silo dos' / 'el 2' / 'el segundo' -> '2'."""
     if _vacio(texto):
         return {"estado": "ninguno", "valor": None, "candidatos": []}
-    palabras, numeros = _analizar(texto)
+    palabras, _ = _analizar(texto)
+    numeros = _numeros_de_silo(texto)  # ni «seis mil kilos» ni «lote 3» son el silo (F2-13)
     if len(palabras) == 1 and _romano(palabras[0]) and not numeros:
         # El LLM quita el «siglo» y deja solo «II» / «el XIII»: el texto entero es el silo.
         numeros = [_romano(palabras[0])]
