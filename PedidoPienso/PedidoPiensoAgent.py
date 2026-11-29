@@ -31,6 +31,7 @@ from . import historial  # registro local de cada mensaje y copia en Telegram (P
 # Tarjetas del reloj ([INFO], [ELIGE], [CONFIRMA], [OK], [ERROR]): investigación UX.
 from . import tarjetas
 from . import ruido_voz  # frases que la transcripción se inventa con ruido; «gracias» suelto
+from . import bucles  # la misma respuesta dos veces seguidas: se orienta (F2-13)
 
 
 # ---------------------------------------------------------------------------
@@ -48,10 +49,19 @@ _PALABRAS_SALIR = {
     "terminamos", "adios", "dejalo", "olvidalo", "fuera", "menu", "acabar", "acaba",
     # Catalán (en Ponent la mitad habla catalán: investigación UX del reloj).
     "sortir", "surt", "cancella", "deixa-ho", "prou",
+    "fin", "acabamos", "adeu",  # F2-13
 }
 # Cómo transcribe Brain a veces «salir» dicho al reloj (prueba real del 29/11: «Salud.»).
 # Solo cuenta si es la frase entera: dentro de otra frase no se toca.
-_SALIR_MAL_OIDO = {"salud"}
+_SALIR_MAL_OIDO = {"salud", "salut"}
+# F2-13: despedidas de más de una palabra, solo como frase entera (con «vale», «bueno»… delante).
+# Recordatorios ya las tenía; aquí «hasta luego» solo salía si el LLM proponía PP_EXIT.
+_SALIR_FRASES = {"hasta luego", "ya esta", "nada mas", "ja esta", "me voy", "dejalo estar",
+                 "fins despres", "fins aviat"}
+# F2-13: con estas, pedir un recordatorio deja el pedido a medias sin preguntar «¿Lo dejo?»
+# («déjalo, ponme una alarma»). «sal» no está: «recuérdame echar sal» es la sal.
+_DEJA_PEDIDO = {"salir", "sortir", "terminar", "cancela", "cancelar", "cancelalo", "dejalo",
+                "olvidalo", "deixa-ho"}
 
 _AFIRMATIVOS = {
     "si", "vale", "ok", "okay", "confirmo", "confirma", "confirmalo", "confirmar",
@@ -60,6 +70,7 @@ _AFIRMATIVOS = {
     "si correcto", "si confirmalo", "esta bien", "si esta bien", "todo bien", "si claro",
     # Catalán: «d'acord», «endavant», «vinga», «perfecte», «fes-ho».
     "d acord", "dacord", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "si d acord",
+    "sip", "clar",  # F2-13
 }
 
 # Regla 9 (issue #41): un «sí» dicho de otras formas («sí sí», «perfecto, gracias», «vale,
@@ -70,6 +81,7 @@ _SI_NUCLEO = {
     "confirmado", "adelante", "correcto", "perfecto", "claro", "hazlo", "venga", "dale",
     "exacto", "genial", "bien", "crealo", "pidelo", "mandalo", "envialo", "intentalo",
     "reintentalo", "reintenta", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "dacord",
+    "sip", "clar",  # F2-13
 }
 _SI_FRASES = ("de acuerdo", "d acord", "esta bien", "por supuesto",
               "vuelve a intentarlo", "me parece bien")
@@ -78,6 +90,7 @@ _SI_RELLENO = {
     "por", "favor", "gracias", "de", "acuerdo", "d", "acord", "esta", "supuesto",
     "eso", "es", "otra", "vez", "vuelve", "a", "intentarlo", "me", "parece", "crea", "haz",
     "pide", "manda", "envia", "mismo", "ese", "este",
+    "senor", "senora",  # F2-13: «sí, señor»
 }
 
 
@@ -87,7 +100,9 @@ _SI_RELLENO = {
 _OTRO_AGENTE = re.compile(
     r"\b(?:recordatorios?|recuerdame|recuerdamelo|recordarme|recuerdes|recordar|acuerdate"
     r"|alarmas?|alertas?|avisos?|avisame|avisarme|avises"
-    r"|despiertame|despertarme|despertador|temporizador)\b"
+    r"|despiertame|despertarme|despertador|temporizador"
+    # F2-13, catalán: «recordatori», «avisa'm», «recorda'm», «desperta'm» (el apóstrofo es un espacio).
+    r"|recordatoris?|alarmes|avisa m|recorda m|desperta m)\b"
 )
 
 
@@ -264,6 +279,9 @@ class PedidoPiensoAgent:
         self._pendiente_prev = None  # pregunta de candidatos del mensaje anterior
         self._tarjeta = None  # etiqueta de la tarjeta del reloj para este mensaje
         self._llm_original = None  # lo que propuso el LLM, antes de corregirlo (historial)
+        # Lo último que dijo el reloj, antes de que _cambio_de_agente toque prevState (bucles, F2-13).
+        self._texto_anterior = (str(self.prevState.get("Message_text") or "")
+                                if isinstance(self.payload.get("previous_state"), dict) else "")
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -444,12 +462,22 @@ class PedidoPiensoAgent:
     def _usuario_quiere_salir(self):
         # Solo frases que son únicamente «salir» y relleno («quiero salir», «cancela el
         # pedido»). «Cancela la línea del silo 2» es una corrección: eso lo decide el LLM.
-        texto = _normalizar(self.userMessageText)
-        if texto in _SALIR_MAL_OIDO:
+        crudo = self.userMessageText or ""
+        # F2-13: «No, salir»: un «no» con pausa delante también es salir. «No quiero salir», no.
+        pausa = re.match(r"\s*no\s*[,.;:!]+\s*(.+)$", crudo, re.IGNORECASE)
+        texto = _normalizar(pausa.group(1) if pausa else crudo)
+        texto = re.sub(r"\s+(?:muchas\s+)?gracias$", "", texto)  # «ya está, gracias», «adiós, gracias»
+        # «Vale, hasta luego», «bueno, ya está»: frase de despedida entera, sin el relleno.
+        sin_relleno = re.sub(r"^(?:(?:vale|si|bueno|pues|ok|venga)\s+)+", "", texto)
+        if texto in _SALIR_MAL_OIDO or sin_relleno in _SALIR_MAL_OIDO | _SALIR_FRASES:
             return True
+        # «La sal», «quiero la sal»: es sal, no salir (F2-13; antes salía).
+        if re.search(r"\b(?:la|de|con|sin|mas|poca|algo de) sal\b", texto):
+            return False
         palabras = set(texto.split())
         relleno = {"quiero", "el", "la", "lo", "pedido", "ya", "por", "favor", "todo",
-                   "mejor", "nada", "de", "del", "al", "volver", "vamos", "y", "pues", "vale"}
+                   "mejor", "nada", "de", "del", "al", "volver", "vamos", "y", "pues", "vale",
+                   "si", "bueno", "ok", "venga"}  # F2-13: «sí, salir», «bueno, adiós»
         return bool(palabras & _PALABRAS_SALIR) and palabras <= (_PALABRAS_SALIR | relleno)
 
     def _usuario_afirma(self):
@@ -470,14 +498,19 @@ class PedidoPiensoAgent:
         # Si se frena sin motivo, solo se vuelve a preguntar: es el lado seguro.
         texto = _normalizar(self.userMessageText)
         palabras = set(texto.split())
-        dudas = {"no", "nop", "espera", "esperate", "cambia", "corrige", "todavia"}
-        return bool(palabras & dudas) or any(f in texto for f in ("un momento", "un segundo", "aun no"))
+        dudas = {"no", "nop", "espera", "esperate", "cambia", "corrige", "todavia",
+                 "nanai", "negativo"}  # F2-13
+        # F2-13: «ni hablar» y «para» (la orden de parar, al final: «vale, para») también frenan.
+        return (bool(palabras & dudas) or bool(re.search(r"(?:^|\s)para$", texto))
+                or any(f in texto for f in ("un momento", "un segundo", "aun no", "ni hablar",
+                                            "de ninguna manera")))
 
     def _menciona_salir(self):
         """Hay una palabra de salir en la frase («no, déjalo», «no quiero nada»)."""
         texto = _normalizar(self.userMessageText)
         return bool(set(texto.split()) & _PALABRAS_SALIR) or any(
-            f in texto for f in ("no quiero nada", "no quiero ningun", "no hace falta", "nada mas")
+            f in texto for f in ("no quiero nada", "no quiero ningun", "no hace falta", "nada mas",
+                                 "hasta luego", "me voy")  # F2-13
         )
 
     def _pide_piensos(self):
@@ -602,8 +635,11 @@ class PedidoPiensoAgent:
             return False
         previo = self._pedido_prev()
         a_medias = bool(previo and self._tiene_datos(previo)) or isinstance(prev.get("PedidoValidado"), dict)
-        if not a_medias:
+        # «Déjalo, ponme una alarma»: ya ha dicho que lo deja, no se le pregunta (F2-13).
+        deja = bool(set(_normalizar(self.userMessageText).split()) & _DEJA_PEDIDO)
+        if not a_medias or deja:
             self.accion = "otro_agente"
+            self._deja_pedido = a_medias
             return True
         guardado = {k: copy.deepcopy(v) for k, v in prev.items() if k != "CambioAgente"}
         model_parms.clear()
@@ -1417,7 +1453,8 @@ class PedidoPiensoAgent:
 
         if self.accion == "otro_agente":
             # Brain elige agente con el mensaje siguiente: hay que repetir la frase.
-            inicio = ("Vale, dejo el pedido." if self._prev_parms().get("CambioAgente")
+            inicio = ("Vale, dejo el pedido."
+                      if self._prev_parms().get("CambioAgente") or getattr(self, "_deja_pedido", False)
                       else "Esto es para pedidos de pienso.")
             voz_inicio = ""
             ids = self._ids_creados()
@@ -1767,7 +1804,23 @@ class PedidoPiensoAgent:
         self.chatGPTResponse["Message_voice"] = tarjetas.quitar(message_voice or message_text)
         self._tarjeta = tarjeta
 
+    def _evitar_bucle(self):
+        """F2-13: si el reloj iba a repetir lo mismo que en el mensaje anterior, se dice qué se
+        espera con un ejemplo y «di salir para terminar» (PedidoPienso/bucles.py). Solo cambia
+        el texto; el estado y el pedido siguen igual. No en las consultas (repetir la lista es
+        la respuesta), ni con ruido (ya avisa), ni al cerrar."""
+        estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
+        if (self.delete_conversation_requested or self.accion in ("ruido", "info")
+                or estado in self.INFO_STATES or estado in self.EXIT_STATES):
+            return
+        nuevo = bucles.orientar(self.chatGPTResponse.get("Message_text"),
+                                self.chatGPTResponse.get("Message_voice"),
+                                self._texto_anterior, bucles.pista_pienso)
+        if nuevo:
+            self.chatGPTResponse["Message_text"], self.chatGPTResponse["Message_voice"] = nuevo
+
     def build_result(self):
+        self._evitar_bucle()
         reply_text = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply_text).strip()
         result = {

@@ -22,7 +22,9 @@ _INVENTADAS = re.compile(
     r"|(?:nos vemos|hasta) en el (?:proximo|siguiente) (?:video|capitulo)"
 )
 # «Gracias» y nada más. No es «sí» (issue #41) ni salir: se contesta y se sigue igual.
-_GRACIAS = re.compile(r"^(?:(?:pues|vale|ok|bueno|ah) )?(?:muchas |mil |muchisimas )?gracias(?: a ti)?$")
+# También en catalán («gràcies», «moltes gràcies»: F2-13).
+_GRACIAS = re.compile(r"^(?:(?:pues|vale|ok|bueno|ah) )?(?:(?:muchas |mil |muchisimas )?gracias(?: a ti)?"
+                      r"|(?:moltes )?gracies|merci)$")
 
 
 def _normalizar(texto):
@@ -32,9 +34,25 @@ def _normalizar(texto):
     return re.sub(r"\s+", " ", texto).strip(" .")
 
 
+def _frases_repetidas(texto):
+    """Ruido que no es de subtítulos (reloj, 29/11 a las 03:39): «Residentes de Monsalud. Camila
+    Reyes Wanted. Residentes de Vildanar. Valdivianes. … Camila Reyes Wanted. Valdivianes.».
+    La transcripción, con ruido, repite frases sin sentido. Cuenta como ruido si hay 5 frases o
+    más, sin números, y alguna de 10 letras o más sale dos veces. Un granjero no repite así una
+    frase entera; «Sí. Sí. Sí. Sí.» no cuenta (frase corta) y un pedido lleva números."""
+    if re.search(r"\d", texto):
+        return False
+    frases = [f.strip() for f in texto.split(".") if f.strip()]
+    if len(frases) < 5:
+        return False
+    largas = [f for f in frases if len(re.sub(r"[^a-z]", "", f)) >= 10]
+    return len(largas) != len(set(largas))
+
+
 def es_inventada(texto):
     """True si el texto es de los que la transcripción se inventa con ruido."""
-    return bool(_INVENTADAS.search(_normalizar(texto)))
+    normal = _normalizar(texto)
+    return bool(_INVENTADAS.search(normal)) or _frases_repetidas(normal)
 
 
 def es_gracias(texto):
