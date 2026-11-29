@@ -42,7 +42,7 @@ Se mantiene (es lo que hay que saber explicar en la demo):
    contrato entre mensajes y la causa de varios choques (FASE2: «claves extra»).
    - Archivo nuevo: `docs/decisiones/2026-11-29-esquema-modelparms.md` (tabla de abajo).
    - Cualquiera; no toca código.
-2. **Orden de los bloques de cada `validateResponse`, escrito como lista al principio.**
+2. **Orden de los bloques de cada `validateResponse`, escrito como lista al principio** (#48).
    El orden de los `return` tempranos decide quién gana (cambio de agente > salir > consultas >
    «sí» al resumen > pedido a medias > captura) y solo se ve leyendo 200 líneas. Solo
    comentarios, pero en los dos archivos más tocados.
@@ -118,6 +118,7 @@ solo se queda con `Pedido` y `Estado` de lo que él devuelve; lo demás se lee d
 
 | Punto | Issue | Cuándo |
 |---|---|---|
+| 2. Orden de `validateResponse` | #48 | Justo después de las pruebas por voz |
 | 3. Quitar stubs | #61 | Tras las pruebas por voz |
 | 4. Una sola `etapa_actual` | #62 | Tras las pruebas por voz |
 | 5. Límites de kilos | #63 | Tras las pruebas por voz |
