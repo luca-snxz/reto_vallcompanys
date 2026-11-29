@@ -778,6 +778,21 @@ class PedidoPiensoAgent:
     # ------------------------------------------------------------------
 
     def validateResponse(self):
+        """Normaliza la propuesta del LLM y decide el estado siguiente.
+
+        El LLM solo propone. Se mira en este orden, y el primero que encaja decide (cada
+        bloque de abajo lleva su comentario):
+        1. ruido de la voz («Subtítulos por…», «gracias» suelto): no cambia nada;
+        2. cambio de agente (pide un recordatorio): cierra o pregunta «¿Lo dejo?»;
+        3. salir (regla 10), pero un «no» al resumen no es salir;
+        4. consultas que no tocan el pedido: piensos, «¿qué llevo?», silos, ficha de granja;
+        5. «sí» al resumen (regla 9): crea exactamente `PedidoValidado`, revalidado;
+        6. pedido dividido a medias (#43): solo crear lo que falta o salir;
+        7. «no» al resumen sin datos nuevos: «¿Qué quieres cambiar?»;
+        8. captura: una granja (regla 1), matching (regla 7) y validación (reglas 3-6 y 8).
+           Con errores o dudas se queda en PP_CAPTURE; con todo bien, PP_CONFIRM y el resumen.
+        Nunca se crea por lo que diga el LLM (`PP_CREATE`) sin el «sí» del punto 5.
+        """
         model_parms = self._normalizar_respuesta()
         # Ruido que la transcripción convierte en «Subtítulos por la comunidad de Amara.org», o
         # un «gracias» suelto (pruebas R09 y P15 del reloj): no cambia nada, se repite lo último.

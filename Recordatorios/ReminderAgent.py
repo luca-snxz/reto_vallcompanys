@@ -467,6 +467,17 @@ class ReminderAgent:
         - datos válidos -> REM_CONFIRM con resumen;
         - REM_CREATE solo si el estado previo era REM_CONFIRM, los datos no han
           cambiado y el usuario confirma.
+
+        Se mira en este orden, y el primero que encaja decide:
+        1. ruido de la voz: no cambia nada;
+        2. cambio de agente (pide pienso): cierra o pregunta «¿Lo dejo?»;
+        3. mover, cancelar y listar (los reconoce el código): solo un «sí» cancela o mueve;
+        4. salir (regla 6), pero un «no» al resumen no es salir;
+        5. en el resumen, una frase sin datos nuevos no toca lo validado;
+        6. día y hora: «en 10 minutos» y la hora de la frase los calcula el código;
+        7. validar (reglas 1-4): con errores o dudas, REM_CAPTURE y se pregunta;
+        8. «no» al resumen: qué cambiar; «sí» al resumen (regla 5): crear;
+        9. datos nuevos o corregidos: REM_CONFIRM con el resumen.
         """
         respuesta = self.chatGPTResponse if isinstance(self.chatGPTResponse, dict) else {}
         # Ruido que la transcripción convierte en «Subtítulos por la comunidad de Amara.org», o
