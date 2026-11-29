@@ -424,7 +424,9 @@ _CANTIDADES = {
     "cincuenta": 50, "sesenta": 60, "noventa": 90,
 }
 _CANT = r"(\d{1,3}|" + "|".join(sorted(_CANTIDADES, key=len, reverse=True)) + r")"
-_INICIO = r"\b(?:en|dentro de)\s+"
+# «de aquí un minuto», «de aquí a 10 minutos» (y el catalán «d'aquí a»): así lo dijo Samuel en el
+# reloj el 29/11 y solo lo entendía el LLM, que no siempre lo calcula igual.
+_INICIO = r"\b(?:en|dentro de|de aqui(?: a)?|d aqui(?: a)?)\s+"
 # Una duración: «media hora», «un cuarto de hora», «2 horas y media», «10 minutos».
 _DURACION = (
     r"(?:"

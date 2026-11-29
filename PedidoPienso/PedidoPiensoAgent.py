@@ -490,6 +490,35 @@ class PedidoPiensoAgent:
             texto,
         ))
 
+    # Palabras que hacen que una pregunta sobre una granja sea de otra cosa (silos, piensos, un
+    # pedido): entonces manda el LLM o los detectores de arriba.
+    _NO_ES_FICHA = {"silo", "silos", "siglo", "pienso", "piensos", "piensas", "kilo", "kilos", "kg",
+                    "quilos", "lote", "lotes", "pedido", "pedir", "quiero", "mil"}
+
+    def _pregunta_por_granja(self):
+        """«¿Qué es el Robledal?», «¿Qué tal Los Olivos?», «Háblame de Can Rovira»: ficha de esa
+        granja (etapa, lo que cabe y programa), sin depender del LLM (banco B6b, F2-10: unas
+        veces enseñaba todas las granjas y otras preguntaba «¿consultar o pedir?»).
+
+        Solo si nombra la granja por su nombre (no por número: «la 2» puede ser un silo) y no
+        habla de silos, piensos, kilos, lotes ni pedidos. Devuelve el código o None."""
+        texto = _normalizar(self.userMessageText)
+        palabras = set(_matching._tokens(self.userMessageText))
+        es_pregunta = "?" in self.userMessageText or re.match(
+            r"(?:que|como|cual|donde|hablame|dime|cuentame)\b", texto)
+        if not es_pregunta or palabras & self._NO_ES_FICHA or any(p.isdigit() for p in palabras):
+            return None
+        try:
+            res = _matching.resolver_granja(self.userMessageText, self._farms())
+        except Exception:
+            return None
+        if (res or {}).get("estado") != "ok":
+            return None
+        codigo = str(res["valor"])
+        farm = next((f for f in self._farms() if str(f.get("Granja")) == codigo), {})
+        nombre = {p for p in _matching._tokens(farm.get("Nombre", "")) if len(p) > 3}
+        return codigo if palabras & nombre else None
+
     def _pide_resumen(self):
         """«¿Qué llevo?», «repíteme el pedido», «què porto?»: vuelve a enseñar el resumen."""
         texto = _normalizar(self.userMessageText)
@@ -672,6 +701,10 @@ class PedidoPiensoAgent:
         # interrumpe, un despiste). Investigación UX del reloj.
         if estado_llm not in self.INFO_STATES and self._pide_resumen():
             estado_llm = model_parms["Estado"] = "PP_INFO_PEDIDO"
+        # «¿Qué es el Robledal?»: la ficha de esa granja. El LLM unas veces lista todas
+        # (PP_INFO_FARMS) y otras pregunta (PP_WAITING_REQUEST); los otros estados los respeta.
+        if estado_llm in ("PP_WAITING_REQUEST", "PP_INFO_FARMS") and self._pregunta_por_granja():
+            estado_llm = model_parms["Estado"] = "PP_INFO_PROGRAM"
         if estado_llm in self.INFO_STATES:
             self.accion = "info"
             return

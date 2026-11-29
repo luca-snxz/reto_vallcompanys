@@ -396,6 +396,28 @@ class GranjaPorNumeroSueltoTest(unittest.TestCase):
         self.assertNotIn("¿Qué granja", r["reply"])
 
 
+class PreguntaPorUnaGranjaTest(unittest.TestCase):
+    """Banco B6b: «¿Qué es el Robledal?» da la ficha de esa granja, diga lo que diga el LLM."""
+
+    def test_ficha_con_cualquier_estado_del_llm(self):
+        for frase, cod in (("¿Qué es el Robledal?", "0002"), ("¿Qué tal Los Olivos?", "0009"),
+                           ("Háblame de Can Rovira", "0003")):
+            for estado_llm in ("PP_WAITING_REQUEST", "PP_INFO_FARMS"):
+                with self.subTest(frase=frase, llm=estado_llm):
+                    r = turno(BrainDatos(), frase, estado_llm, [])
+                    self.assertTrue(r["reply"].startswith(f"[INFO] {_farm(cod)['Nombre']}"), r["reply"])
+                    self.assertFalse(r.get("delete_conversation"))
+
+    def test_otras_preguntas_no_cambian(self):
+        r = turno(BrainDatos(), "¿Qué granjas hay?", "PP_INFO_FARMS", [])
+        self.assertIn("Granjas:", r["reply"])
+        r = turno(BrainDatos(), "¿Qué silos tiene El Robledal?", "PP_INFO_SILOS",
+                  [{"Granja": "El Robledal", "FechaPedido": "", "LoteGranja": "", "Observaciones": "", "Lineas": []}])
+        self.assertIn("Silos de El Robledal", r["reply"])
+        r = turno(BrainDatos(), "¿Qué es el silo 2?", "PP_WAITING_REQUEST", [])
+        self.assertNotIn("El Robledal:", r["reply"])
+
+
 class UltimaEtapaYGranjaInexistenteTest(unittest.TestCase):
     """Casos que la foto de Brain no trae con lote activo: se prueban con una copia retocada."""
 
