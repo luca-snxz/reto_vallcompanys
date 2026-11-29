@@ -984,6 +984,13 @@ class PedidoPiensoAgent:
         if sin_respuesta:
             texto = f"Aún no está creado. {texto}"
             voz = f"Aún no lo he creado. {voz}"
+        ultimo = self._ultimo_creado()
+        if ultimo and ultimo.get("Clave") == self._clave_trozo(pedido_ok):
+            # Otro igual al que se acaba de crear (el LLM puede rehacerlo con un «sí» de más): se
+            # puede, pero que se vea antes del «sí».
+            ya = self._texto_ultimo_creado(ultimo)
+            texto = f"Ojo: es igual que {ya}, que ya está creado. {texto}"
+            voz = f"Ojo, es igual que {ya}, que ya está creado. {voz}"
         self.set_message(texto, voz, tarjetas.CONFIRMA)
 
     def _pasar_a_crear(self, pedido, model_parms):
@@ -1666,7 +1673,17 @@ class PedidoPiensoAgent:
         if self.accion == "exit":
             previo = self._pedido_prev()
             ids = self._ids_creados()
-            if ids:
+            ultimo = self._ultimo_creado()
+            if ultimo and not ids:
+                # La conversación sigue tras crear: «no se ha pedido nada» sería mentira.
+                ya = self._texto_ultimo_creado(ultimo)
+                if previo and self._tiene_datos(previo):
+                    self.set_message(f"Salgo. Lo último no lo he pedido; {ya} sí está creado.",
+                                     "Salgo. Lo último no lo he pedido.", tarjetas.OK)
+                else:
+                    self.set_message(f"Salgo. {ya[0].upper()}{ya[1:]} está creado.", "Vale, salgo.",
+                                     tarjetas.OK)
+            elif ids:
                 # Issue #43: un trozo de un pedido dividido ya existe en Brain. «No se ha pedido
                 # nada» sería mentira: el granjero tiene que saberlo.
                 ya = self._ya_creados(ids)
@@ -1739,18 +1756,41 @@ class PedidoPiensoAgent:
         kilos = creado.get("kilos_totales")
         kilos_txt = f"{int(kilos)} kg" if isinstance(kilos, (int, float)) else ""
         self._log("Pedido creado: %s", creado)
-        self.set_message(
-            f"Pedido {pedido_id} creado. {kilos_txt}".strip(),
-            f"Pedido {pedido_id} creado.",
-            tarjetas.OK,
-        )
+        self._despues_de_crear(resultado, [pedido_id], pedido,
+                               f"Pedido {pedido_id} creado. {kilos_txt}".strip(),
+                               f"Pedido {pedido_id} creado.")
+
+    # Tras crear, la conversación sigue abierta (decisión 2026-11-29-no-cerrar-tras-crear): así lo
+    # siguiente («¿Qué es el Robledal?», otro pedido) va a este agente y no a la charla de Brain.
+    SIGUE_TRAS_CREAR = "¿Algo más? Di salir para terminar."
+
+    def _despues_de_crear(self, resultado, ids, pedido, texto, voz):
+        """Anuncia lo creado y deja el estado vacío, con UltimoCreado para avisar si se pide otro
+        igual. Con el estado vacío, un «sí» después no puede crear nada: crear exige que el
+        mensaje anterior fuera el resumen (PP_CONFIRM con PedidoValidado)."""
         if self.should_end_conversation_after_create(resultado):
+            self.set_message(texto, voz, tarjetas.OK)
             self.end_conversation()
-        else:
-            nuevo = self.build_default_state()
-            nuevo["Message_text"] = self.chatGPTResponse["Message_text"]
-            nuevo["Message_voice"] = self.chatGPTResponse["Message_voice"]
-            self.chatGPTResponse = nuevo
+            return
+        self.set_message(f"{texto}\n{self.SIGUE_TRAS_CREAR}", f"{voz} ¿Algo más?", tarjetas.OK)
+        nuevo = self.build_default_state()
+        nuevo["ModelParms"]["UltimoCreado"] = {"Ids": [str(i) for i in ids],
+                                               "Clave": self._clave_trozo(pedido)}
+        nuevo["Message_text"] = self.chatGPTResponse["Message_text"]
+        nuevo["Message_voice"] = self.chatGPTResponse["Message_voice"]
+        self.chatGPTResponse = nuevo
+
+    def _ultimo_creado(self):
+        """Lo último creado en esta conversación ({"Ids", "Clave"}) o None."""
+        for parms in (self.chatGPTResponse.get("ModelParms"), self._prev_parms()):
+            ultimo = parms.get("UltimoCreado") if isinstance(parms, dict) else None
+            if isinstance(ultimo, dict) and ultimo.get("Ids"):
+                return ultimo
+        return None
+
+    def _texto_ultimo_creado(self, ultimo):
+        ids = ultimo["Ids"]
+        return f"el pedido {ids[0]}" if len(ids) == 1 else f"los pedidos {self._lista(ids)}"
 
     def validatePedido(self, pedido):
         """Reglas de negocio: las aplica validaciones.validar_pedido (Samuel).
@@ -1836,9 +1876,11 @@ class PedidoPiensoAgent:
             ids.append(pedido_id)
 
         total = sum(self._total_kilos(t) for t in trozos)
-        self.set_message(f"Creados {len(ids)} pedidos: {self._lista(ids)}. Total {total} kg.",
-                         f"Creados {len(ids)} pedidos.", tarjetas.OK)
-        self.end_conversation()
+        # El pedido entero (no los trozos) es lo que se compara si luego se pide otro igual.
+        pedido = self.chatGPTResponse["ModelParms"].get("PedidoValidado") or {}
+        self._despues_de_crear({"pedidos": ids}, ids, pedido,
+                               f"Creados {len(ids)} pedidos: {self._lista(ids)}. Total {total} kg.",
+                               f"Creados {len(ids)} pedidos.")
 
     @staticmethod
     def _lista(valores):
@@ -2020,9 +2062,10 @@ class PedidoPiensoAgent:
         )
 
     def should_end_conversation_after_create(self, created_result):
-        # Cerramos al crear: así un «sí» repetido nunca crea el pedido dos veces y el reloj
-        # vuelve al selector de agentes.
-        return True
+        # No se cierra al crear (docs/decisiones/2026-11-29-no-cerrar-tras-crear.md): si se
+        # cerrara, Brain volvería a elegir agente con la frase siguiente y las consultas sueltas
+        # se las queda él (F2-09). Un «sí» repetido no crea dos veces: el estado queda vacío.
+        return False
 
     def set_message(self, message_text, message_voice=None, tarjeta=None):
         """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None ([SIGO], página tranquila).
@@ -2050,6 +2093,12 @@ class PedidoPiensoAgent:
 
     def build_result(self):
         self._evitar_bucle()
+        # UltimoCreado sigue mientras la conversación siga abierta (el LLM no lo copia).
+        parms = self.chatGPTResponse.get("ModelParms")
+        ultimo = self._prev_parms().get("UltimoCreado")
+        if (isinstance(parms, dict) and isinstance(ultimo, dict) and "UltimoCreado" not in parms
+                and not self.delete_conversation_requested):
+            parms["UltimoCreado"] = ultimo
         reply_text = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply_text).strip()
         result = {

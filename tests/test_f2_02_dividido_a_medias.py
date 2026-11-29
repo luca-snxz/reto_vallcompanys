@@ -87,7 +87,9 @@ class DivididoAMediasTest(unittest.TestCase):
         self.assertEqual([c["pedido_id"] for c in brain.creados], [31, 32])
         self.assertEqual([sum(l["kilos"] for l in c["lines"]) for c in brain.creados], [15000, 15000])
         self.assertIn("Creados 2 pedidos: 31 y 32", r["reply"])
-        self.assertTrue(r["delete_conversation"])
+        # Sigue abierta tras crear (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertFalse(r["delete_conversation"])
+        self.assertIn("¿Algo más?", r["reply"])
 
     def test_corregir_tras_una_consulta_tampoco(self):
         brain, r = self.a_medias()

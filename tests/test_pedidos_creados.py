@@ -34,7 +34,9 @@ class PedidosCreadosSeRecuerdanTest(unittest.TestCase):
         r = self.confirmar(brain, r)
         self.assertEqual([c["pedido_id"] for c in brain.creados], [31, 32])  # el 31 no se repite
         self.assertIn("Creados 2 pedidos: 31 y 32", r["reply"])
-        self.assertTrue(r["delete_conversation"])
+        # Sigue abierta tras crear (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertFalse(r["delete_conversation"])
+        self.assertIn("¿Algo más?", r["reply"])
 
     def test_consulta_en_medio_no_lo_olvida(self):
         brain, r = self.a_medias()

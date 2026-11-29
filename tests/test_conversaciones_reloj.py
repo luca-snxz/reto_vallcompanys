@@ -139,7 +139,9 @@ class OtroAgenteTest(unittest.TestCase):
         self.assertTrue(vuelta["reply"].endswith("¿Confirmo?"), vuelta["reply"])
         r = self.turno(brain, "Sí", "PP_CREATE", validado, vuelta["agent_state"])
         self.assertEqual(len(brain.creados), 1)
-        self.assertTrue(r["delete_conversation"])
+        # Sigue abierta tras crear (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertFalse(r["delete_conversation"])
+        self.assertIn("¿Algo más?", r["reply"])
 
 
 class DatosQueNoExistenTest(unittest.TestCase):

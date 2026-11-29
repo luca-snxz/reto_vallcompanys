@@ -654,6 +654,13 @@ class ReminderAgent:
         texto_aviso = normalizar_frase(reminder["Texto"])
         if texto_aviso:
             frase = frase.replace(texto_aviso, " ")
+        ultimo = self.ultimo_creado()
+        if ultimo and self.mismo_reminder(reminder, ultimo):
+            # Otro igual al que se acaba de crear (el LLM puede rehacerlo con un «sí» de más): se
+            # puede, pero que se vea antes del «sí».
+            igual = f"Ojo: es igual que el #{ultimo['ReminderId']}, que ya está creado."
+            self.set_message(f"{igual}\n{pantalla}\n¿Lo creo?", f"{igual} {voz}. ¿Lo creo?")
+            return
         if fechas.varias_horas(fechas.quitar_cantidades(frase)):  # «a las 2 vacas» no es otra hora (F2-13)
             # El agente crea uno cada vez: se avisa para que el otro no se pierda en silencio.
             aviso = "Creo uno cada vez; el otro pídemelo después."
@@ -1278,9 +1285,36 @@ class ReminderAgent:
 
         parms["Reminder"]["ReminderId"] = str(creado.get("reminder_id") or "")
         pantalla, voz = self.describir(resultado["instante"], parms["Reminder"])
-        self.set_message(f"Recordatorio creado.\n{pantalla}", "Recordatorio creado.", tarjetas.OK)
+        self.despues_de_hacer(creado, f"Recordatorio creado.\n{pantalla}", "Recordatorio creado.",
+                              ultimo=dict(parms["Reminder"]))
+
+    # Tras crear o mover, la conversación sigue abierta (decisión 2026-11-29-no-cerrar-tras-crear):
+    # así lo siguiente va a este agente y no a la charla de Brain.
+    SIGUE_TRAS_CREAR = "¿Algo más? Di salir para terminar."
+
+    def despues_de_hacer(self, creado, texto, voz, ultimo=None):
+        """Anuncia lo hecho y deja el estado vacío (con UltimoCreado, para avisar si se pide otro
+        igual). Con el estado vacío, un «sí» después no crea nada: crear exige que el mensaje
+        anterior fuera el resumen (REM_CONFIRM)."""
         if self.should_end_conversation_after_create(creado):
+            self.set_message(texto, voz, tarjetas.OK)
             self.end_conversation()
+            return
+        self.set_message(f"{texto}\n{self.SIGUE_TRAS_CREAR}", f"{voz} ¿Algo más?", tarjetas.OK)
+        nuevo = self.build_default_state()
+        if ultimo:
+            nuevo["ModelParms"]["UltimoCreado"] = ultimo
+        nuevo["Message_text"] = self.chatGPTResponse["Message_text"]
+        nuevo["Message_voice"] = self.chatGPTResponse["Message_voice"]
+        self.chatGPTResponse = nuevo
+
+    def ultimo_creado(self):
+        """El último recordatorio creado en esta conversación (como Reminder) o None."""
+        for parms in (self.chatGPTResponse.get("ModelParms"), self.prev_parms()):
+            ultimo = parms.get("UltimoCreado") if isinstance(parms, dict) else None
+            if isinstance(ultimo, dict) and ultimo.get("ReminderId"):
+                return ultimo
+        return None
 
     def createReminder(self, reminder, instante=None):
         """Crea el recordatorio en Brain. Devuelve el `reminder` creado o lanza excepción."""
@@ -1709,13 +1743,15 @@ class ReminderAgent:
             etiqueta = f'"{datos["nuevo_texto"]}"'
         hecho = "Movido" if nuevo != antes else "Cambiado"
         tono = f', {datos["nuevo_tono"]}' if datos.get("nuevo_tono") else ""
-        self.set_message(
+        self.despues_de_hacer(
+            creado,
             f"{hecho}: {etiqueta}\n{fechas.fecha_legible(nuevo)} a las {fechas.hora_legible(nuevo)}{tono} (#{nuevo_id}).",
-            f"{hecho}.", tarjetas.OK)
-        self.end_conversation()
+            f"{hecho}.")
 
     def should_end_conversation_after_create(self, created_result):
-        return True
+        # No se cierra (docs/decisiones/2026-11-29-no-cerrar-tras-crear.md): si se cerrara, Brain
+        # volvería a elegir agente con la frase siguiente (F2-09).
+        return False
 
     @staticmethod
     def texto_para_reloj(texto):
@@ -1763,6 +1799,12 @@ class ReminderAgent:
 
     def build_result(self):
         self.evitar_bucle()
+        # UltimoCreado sigue mientras la conversación siga abierta (el LLM no lo copia).
+        parms = self.chatGPTResponse.get("ModelParms")
+        ultimo = self.prev_parms().get("UltimoCreado")
+        if (isinstance(parms, dict) and isinstance(ultimo, dict) and "UltimoCreado" not in parms
+                and not self.delete_conversation_requested):
+            parms["UltimoCreado"] = ultimo
         reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip() or "Indicame que necesitas."
         voice_reply = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
         result = {
