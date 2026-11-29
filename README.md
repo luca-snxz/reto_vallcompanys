@@ -97,6 +97,9 @@ eso sale bien, cancela el viejo**: si fallara la creación, el viejo sigue como 
 
 En los dos agentes, «salir», «cancelar» o «terminar» cierran la conversación en cualquier
 momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que cambiar.
+Crear tampoco cierra: después de «Pedido N creado» (o del recordatorio) el agente dice «¿Algo
+más? Di salir para terminar.», con el pedido vacío para que otro «sí» no cree nada; si se pide
+otra vez lo mismo, avisa «Ojo: es igual que el pedido N» (`docs/decisiones/2026-11-29-no-cerrar-tras-crear.md`).
 
 Brain elige el agente con la primera frase y no lo cambia hasta que la conversación se
 cierra. Si al agente de pienso le piden un recordatorio, cierra él y pide repetir la frase,
