@@ -76,7 +76,8 @@ Lo único que no muestran es cómo lo pinta el chip de la pantalla (brillo, esqu
   <tr><td><code>[CONFIRMA]</code></td><td><span class="muestra" style="background:var(--amarillo)"></span>amarillo</td><td>?</td><td>BORRADOR</td><td>kilos o hora</td><td>«Di sí o qué cambias»</td></tr>
   <tr><td><code>[OK]</code></td><td><span class="muestra" style="background:var(--verde)"></span>verde</td><td>✓</td><td>HECHO</td><td>kilos o hora</td><td>—</td></tr>
   <tr><td><code>[ERROR]</code></td><td><span class="muestra" style="background:var(--rojo)"></span>rojo</td><td>✕</td><td>REVISA</td><td>—</td><td>—</td></tr>
-  <tr><td>sin etiqueta</td><td><span class="muestra" style="background:#e8f5ec"></span>verde claro</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+  <tr><td><code>[SIGO]</code></td><td><span class="muestra" style="background:#e8f5ec"></span>verde claro</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+  <tr><td>sin etiqueta (Brain, sin agente)</td><td><span class="muestra" style="background:#eceef0"></span>gris</td><td>—</td><td>—</td><td>—</td><td>«Eso no lo hago. Di: "Quiero pedir pienso" "Recuérdame..."»</td></tr>
 </table>
 <p class="nota">Las cifras siguen con el fondo amarillo de rotulador y los kilos con punto de miles («5.900 kg»), como antes.
 Las palabras no cambian, así que W01 se comprueba igual. En <code>[ERROR]</code> no hay cifra grande a propósito: «caben 9.000 kg y pides
@@ -92,7 +93,8 @@ Las palabras no cambian, así que W01 se comprueba igual. En <code>[ERROR]</code
       <figure><figcaption>antes</figcaption><img src="capturas/antes/02_bienvenida.png" alt="Bienvenida antes"></figure>
       <figure><figcaption>ahora</figcaption><img src="capturas/02_bienvenida.png" alt="Bienvenida ahora"></figure>
     </div>
-    <p class="nota">Dos líneas en letra 4. Cómo hablar lo dice la barra; fuera «Mantener: volumen» (la pantalla de volumen ya lo explica).</p>
+    <p class="nota">Dos líneas en letra 4. Cómo hablar lo dice la barra; fuera «Mantener: volumen» (la pantalla de volumen ya lo explica).
+    Desde el 29/11 (F2-13), debajo, las dos frases que abren cada agente, las mismas del recuadro de la página de Brain.</p>
   </section>
 
   <section class="pantalla">
@@ -170,11 +172,27 @@ Las palabras no cambian, así que W01 se comprueba igual. En <code>[ERROR]</code
   </section>
 
   <section class="pantalla">
-    <h3>Respuesta sin etiqueta</h3>
-    <p class="cuando">Texto sin etiqueta o con una que el reloj no conoce: no se rompe nada.</p>
+    <h3>Respuesta sin etiqueta: Brain sin agente <span class="prueba">W01</span></h3>
+    <p class="cuando">Nuestros agentes siempre ponen etiqueta (F2-13), así que sin etiqueta es Brain contestando sin haber
+    abierto ningún agente («¿Qué es el Robledal?»). Ahí «salir» no hace nada: el recuadro dice qué frase abre cada agente.
+    Su texto va pequeño y en gris; si es largo, se corta con «...» para que el recuadro se vea sin deslizar (la voz lo dice entero).</p>
     <div class="par">
       <figure><figcaption>antes</figcaption><img src="capturas/antes/10_sin_etiqueta.png" alt="Sin etiqueta antes"></figure>
       <figure><figcaption>ahora</figcaption><img src="capturas/10_sin_etiqueta.png" alt="Sin etiqueta ahora"></figure>
+    </div>
+    <div class="par">
+      <figure><figcaption>texto largo</figcaption><img src="capturas/34_brain_texto_largo.png" alt="Brain con texto largo"></figure>
+      <figure><figcaption>tras un pedido</figcaption><img src="capturas/35_brain_tras_pedido.png" alt="Brain tras un pedido"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta [SIGO] <span class="prueba">W01</span></h3>
+    <p class="cuando">El agente pregunta o sigue contigo (lo que no lleva otra etiqueta). Página tranquila: verde muy claro,
+    sin icono ni palabra, el texto en grande.</p>
+    <div class="par">
+      <figure><figcaption>pienso</figcaption><img src="capturas/32_tarjeta_sigo.png" alt="SIGO en pienso"></figure>
+      <figure><figcaption>recordatorio</figcaption><img src="capturas/33_tarjeta_sigo_recordatorio.png" alt="SIGO en recordatorios"></figure>
     </div>
   </section>
 

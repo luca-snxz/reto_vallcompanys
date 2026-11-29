@@ -144,7 +144,7 @@ Antes de empezar este bloque, di **«salir»** (R30 deja la conversación abiert
 
 | Nº | Qué hacer | Tiene que pasar |
 |---|---|---|
-| W01 | Cualquier respuesta con tarjeta (P01, P22, P03…) | Una página a pantalla completa del color de la etiqueta, con icono y palabra, sin el texto «[INFO]». CONFIRMA y HECHO enseñan la cifra en grande (kilos u hora) y CONFIRMA y ELIGE, el recuadro de qué decir. Los listados (P22) salen en filas. |
+| W01 | Cualquier respuesta con tarjeta (P01, P22, P03…); una pregunta del agente (P20, qué cambiar); y, sin agente abierto, «¿Qué es el Robledal?» | Una página a pantalla completa del color de la etiqueta, con icono y palabra, sin el texto «[INFO]». CONFIRMA y HECHO enseñan la cifra en grande (kilos u hora) y CONFIRMA y ELIGE, el recuadro de qué decir. Los listados (P22) salen en filas. Las preguntas del agente (`[SIGO]`) salen en verde muy claro, sin icono ni «[SIGO]». Si contesta Brain sin abrir agente (sin etiqueta): página gris, su texto pequeño y el recuadro «Eso no lo hago. Di: "Quiero pedir pienso" "Recuérdame..."»; diciendo una de esas frases se abre el agente. La bienvenida enseña las dos frases. |
 | W02 | Respuesta larga (P22) | Se lee entera deslizando el dedo. El scroll sigue al dedo y frena solo. Deslizando hacia arriba del todo se ve la respuesta anterior. |
 | W03 | BOOT y PWR a la vez | Borra la pantalla y avisa de que para cambiar de tarea hay que decir «salir». |
 | W04 | PWR mientras habla | Para la voz; el texto se queda. |
