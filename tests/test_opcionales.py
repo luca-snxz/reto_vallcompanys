@@ -103,7 +103,8 @@ class InfoTest(unittest.TestCase):
 
     def test_mensaje(self):
         f, p = granja("0001")
-        self.assertEqual(op.mensaje_granja(f, p), "Los Almendros: etapa 2, pienso CC-21, pendiente 2900 kg.")
+        self.assertEqual(op.mensaje_granja(f, p), "Los Almendros: etapa 2, pienso CC-21, pendiente 2900 kg "
+                                                  "(caben 5900). Ya puedes pedir CC-31 (etapa 3).")
 
 
 class SecundarioTest(unittest.TestCase):

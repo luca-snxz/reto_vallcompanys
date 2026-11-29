@@ -78,7 +78,8 @@ RE_CREAR = re.compile(
 # R1: lo que es del agente de PedidoPienso. Brain solo elige agente al empezar la conversación
 # (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no se cierra, el granjero que
 # pide pienso se queda atrapado aquí. Lo decide el código con palabras clave, no el LLM.
-RE_OTRO_AGENTE = re.compile(r"\b(?:piensos?|kilos de|granjas?|silos?)\b")
+# «grajas»: así escribió la voz «granjas» en el reloj (29/11, «Dime cuántas grajas tengo»).
+RE_OTRO_AGENTE = re.compile(r"\b(?:piensos?|kilos de|granjas?|grajas?|silos?)\b")
 # Con estas palabras sí es un recordatorio aunque hable de pienso («recuérdame pedir pienso
 # mañana»). Mismas palabras que usa PedidoPienso para mandar al granjero aquí.
 RE_ES_RECORDATORIO = re.compile(
@@ -564,6 +565,8 @@ class ReminderAgent:
         reminder = resultado["reminder"]
 
         if not resultado["ok"]:
+            if resumen_sin_cambios and self.reproponer_hora_pasada(self.prev_reminder()):
+                return
             self.set_estado("REM_CAPTURE")
             # Sin datos todavía es una pregunta («¿A qué hora?»); con un dato malo, un error.
             self.set_message(resultado["mensaje"], tarjeta=self.tarjeta_de_error(resultado["mensaje"]))
@@ -601,6 +604,42 @@ class ReminderAgent:
             self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
             return
         self.set_message(f"{pantalla}\n¿Lo creo?", f"{voz}. ¿Lo creo?")
+
+    # Hasta cuánto tiempo pasado se entiende que la hora caducó mientras se confirmaba.
+    MARGEN_HORA_PASADA = timedelta(minutes=10)
+    # La hora nueva que se propone: ahora + esto (lo que tarda otro «sí» con margen).
+    MINUTOS_REPROPUESTA = 2
+
+    def reproponer_hora_pasada(self, reminder):
+        """«Pon una alarma de aquí un minuto» → resumen 03:28 → «sí» a las 03:28:04: la hora ya
+        ha pasado mientras el granjero confirmaba (prueba en el reloj del 29/11, cada mensaje
+        tarda ~30 s). En vez de «ya ha pasado, dime otra», se propone ahora + 2 minutos y se
+        vuelve a confirmar: no se crea nada distinto de lo confirmado (regla 5) ni en el pasado
+        (regla 3). Solo con un «sí» y si pasó hace poco. Devuelve True si ha contestado."""
+        if not self.es_afirmacion() or self.es_negacion():
+            return False
+        try:
+            antes = fechas.combinar(fechas.parse_fecha(reminder["Fecha"]), fechas.parse_hora(reminder["Hora"]))
+        except Exception:
+            return False
+        ahora = self.ahora()
+        if not ahora - self.MARGEN_HORA_PASADA <= antes <= ahora:
+            return False
+        nuevo = fechas.sumar_minutos(ahora, self.MINUTOS_REPROPUESTA)
+        reminder = dict(reminder, Fecha=nuevo.strftime(fechas.FORMATO_FECHA),
+                        Hora=nuevo.strftime(fechas.FORMATO_HORA))
+        resultado = self.validateReminder(reminder)
+        if not resultado["ok"]:
+            return False
+        self.chatGPTResponse["ModelParms"]["Reminder"] = resultado["reminder"]
+        self.set_estado("REM_CONFIRM", validado=True)  # falta otro «sí» a la hora nueva
+        pantalla, voz = self.describir(resultado["instante"], resultado["reminder"])
+        aviso = f"Las {fechas.hora_legible(antes)} ya han pasado mientras lo confirmabas."
+        self.set_message(f"{aviso} ¿La pongo a las {fechas.hora_legible(nuevo)}?\n{pantalla}",
+                         f"Esa hora ya ha pasado. ¿La pongo a las {fechas.hora_legible(nuevo)}?",
+                         tarjetas.CONFIRMA)
+        self.repetir_tal_cual = True  # processResponse no añade avisos de coincidencias
+        return True
 
     def corregir_medianoche_repetida(self, reminder, texto):
         """«A las 12 de la noche» llega como 24:00 y validateReminder lo pasa al día siguiente

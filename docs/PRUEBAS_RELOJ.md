@@ -4,7 +4,7 @@ Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba ti
 (`P01`…). Se dicen las frases en orden, una por grabación (BOOT, hablar, BOOT).
 
 **Antes de empezar**
-- El servidor del reloj arrancado en el PC principal (desde el 29/11, el de Samuel: `python app.py` + ngrok) con `main` al día.
+- El servidor del reloj arrancado en el PC principal (desde el 29/11, el de Samuel) con `main` al día: `python -X utf8 tools/servidor.py` (ngrok + `config.py` + `app.py`).
 - **La columna «Antes» dice qué hacer antes de cada prueba:**
   - **«salir»**: di «salir» (una grabación) antes de la frase de la prueba. La anterior dejó la
     conversación abierta y, sin salir, la frase iría al mismo agente con lo que tenía a medias.
@@ -15,6 +15,14 @@ Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba ti
   estropea una prueba es salir cuando la columna dice «seguir». Si Brain transcribe «Salud.»,
   también sale.
 - «Borrar historial» (BOOT + PWR) solo limpia la pantalla: la conversación sigue abierta en Brain.
+- **Brain elige el agente con la primera frase de cada conversación, y no siempre acierta.**
+  Una pregunta suelta que no dice «pienso», «pedido» ni «recuérdame» (por ejemplo «¿Qué granjas
+  hay?» o «¿En qué etapa está la granja 1?») solo le llega a nuestro agente más o menos 1 vez de
+  cada 3. Las otras veces contesta Brain con una pregunta larga y genérica («¿Te refieres a las
+  granjas registradas en tu cuenta…?»), sin página de color, y no sale en `registros/`. Medido
+  el 29/11. No es nuestro código ni el PC: Brain decide antes de llamarnos. Si pasa, repite con
+  una frase de tarea («Dime las granjas para pedir pienso»). Dentro de una conversación ya
+  abierta, todas las frases van al mismo agente, así que las consultas se encadenan sin salir.
 - Cuando una casilla dice «A» → «B», son grabaciones seguidas: primero A, después B.
 - Las marcadas con 💾 crean o cancelan algo de verdad en Brain. El resto no escribe nada.
 
@@ -74,10 +82,10 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 
 | Nº | Antes | Di esto | Tiene que pasar |
 |---|---|---|---|
-| P22 | **«salir»** | «¿Qué granjas hay?» | Tarjeta INFO con las granjas vigentes. |
-| P23 | **«salir»** | «¿Qué piensos hay?» | Tarjeta INFO con los piensos. |
-| P24 | **«salir»** | «¿Qué silos tiene la granja 9?» → «¿Y cuánto cabe en el 2?» | Los silos de Los Olivos; después «El silo 2 de Los Olivos admite 11000 kg». |
-| P25 | **«salir»** | «¿En qué etapa está la granja 1?» | Etapa 2, pienso CC-21 y lo que queda. |
+| P22 | **«salir»** | «Dime las granjas para pedir pienso» | Tarjeta INFO con las granjas vigentes. (Con «¿Qué granjas hay?» a secas, Brain a veces contesta él mismo: ver «Antes de empezar».) |
+| P23 | seguir, **sin salir** | «¿Qué piensos hay?» | Tarjeta INFO con los piensos. La voz suele escribir «¿Qué piensas ahí?»: también vale. |
+| P24 | seguir, **sin salir** | «¿Qué silos tiene la granja 9?» → «¿Y cuánto cabe en el 2?» | Los silos de Los Olivos; después «El silo 2 de Los Olivos admite 11000 kg». |
+| P25 | seguir, **sin salir** | «¿En qué etapa está la granja 1?» | Etapa 2, pienso CC-21 y lo que queda. |
 | P26 | **«salir»** | «5000 kilos de CC-31 para la granja 2 en el silo 1» → «¿Qué llevo?» → «El 3» | Pregunta el lote. Con «¿Qué llevo?» dice lo que lleva («CC-31 5000 kg silo 1») y lo que falta («Falta el lote: 02 o 03»), sin cambiar nada. «El 3» elige el lote y enseña el resumen. |
 | P27 | **«salir»** | «Quiero 30000 kilos de CC-41 para la granja 9, 16000 en el silo 6 y 14000 en el silo 5» | Resumen que dice que hará 2 pedidos (cada uno entre 5000 y 27000). |
 | P28 | **«salir»** | «5000 kilos de CC-21 en el silo 1 de la granja 1 para el sábado» | El sábado no hay reparto: la entrega pasa al lunes siguiente. El resumen dice el día («entrega lun 07/12» si se prueba la semana del 29/11). |
@@ -136,8 +144,8 @@ Antes de empezar este bloque, di **«salir»** (R30 deja la conversación abiert
 
 | Nº | Qué hacer | Tiene que pasar |
 |---|---|---|
-| W01 | Cualquier respuesta con tarjeta (P01, P22, P03…) | Se ve la tarjeta con su banda de color e icono (INFO, ELIGE, BORRADOR, HECHO, REVISA), sin el texto «[INFO]». |
-| W02 | Respuesta larga (P22) | Se lee entera deslizando el dedo. El scroll sigue al dedo y frena solo. |
+| W01 | Cualquier respuesta con tarjeta (P01, P22, P03…) | Una página a pantalla completa del color de la etiqueta, con icono y palabra, sin el texto «[INFO]». CONFIRMA y HECHO enseñan la cifra en grande (kilos u hora) y CONFIRMA y ELIGE, el recuadro de qué decir. Los listados (P22) salen en filas. |
+| W02 | Respuesta larga (P22) | Se lee entera deslizando el dedo. El scroll sigue al dedo y frena solo. Deslizando hacia arriba del todo se ve la respuesta anterior. |
 | W03 | BOOT y PWR a la vez | Borra la pantalla y avisa de que para cambiar de tarea hay que decir «salir». |
 | W04 | PWR mientras habla | Para la voz; el texto se queda. |
 | W05 | Mantener BOOT / PWR | Sube / baja el volumen. |
