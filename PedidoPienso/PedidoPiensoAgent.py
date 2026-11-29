@@ -97,7 +97,7 @@ def _normalizar(texto):
     return re.sub(r"\s+", " ", texto).strip()
 
 
-_UNIDAD_KILOS = re.compile(r"\s*(?:kgs?|kilos?|quilos?|kilogramos?)\.?\s*$")
+_UNIDAD_KILOS = re.compile(r"\s*(?:kgs?|kilos?|quilos?|kilogramos?|kilitos?|quilitos?)\.?\s*$")
 
 
 def _entero_sin_mil(texto):
@@ -122,7 +122,12 @@ def _parse_kilos(valor):
     if isinstance(valor, (int, float)):
         return int(valor) if float(valor).is_integer() else None
     texto = _UNIDAD_KILOS.sub("", str(valor).strip().lower()).strip()
-    mil = re.fullmatch(r"(.*?)\s*mil", texto)
+    # F2-13: el LLM a veces escribe los miles con coma («5,000»: daba 5 kg) o en toneladas
+    # («5 toneladas»: volvía a preguntar los kilos). Una coma con tres cifras detrás no es un
+    # decimal de kilos de pienso.
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", texto):
+        texto = texto.replace(",", "")
+    mil = re.fullmatch(r"(.*?)\s*(mil|toneladas?|tn)", texto)
     if mil:
         # «6 mil», «seis mil», «0,5 mil», «mil»: aquí la coma o el punto son decimales.
         cifra = mil.group(1).strip() or "1"
@@ -374,12 +379,80 @@ class PedidoPiensoAgent:
         self._log("Observaciones ignoradas (frase sin indicación de entrega): %r", nuevo["Observaciones"])
         pedido["Observaciones"] = previo["Observaciones"]
 
+    _OBS_VACIAS = {"", "-", "--", "n a", "na", "no", "nada", "ninguna", "ninguno", "ningunas",
+                   "none", "null", "sin observaciones", "sin observacion", "no hay",
+                   "ninguna observacion", "sin notas"}
+
+    @staticmethod
+    def _codigo_lote(valor):
+        """«lote 3», «Lote 03», «el tres», «Lote 03 (entró 18/06/2026)» -> «03». Si no es eso, igual."""
+        texto = _normalizar(re.sub(r"\(.*?\)", " ", valor))
+        m = re.fullmatch(r"(?:el |la )?(?:lote |lot )?(?:numero |n )?([a-z0-9]+)", texto)
+        numero = _NUMEROS.get(m.group(1), m.group(1)) if m else ""
+        return numero.zfill(2) if numero.isdigit() else valor
+
+    @staticmethod
+    def _juntar_dato_suelto(pedido):
+        """Banco C5: «Van en el silo 1» -> «De la granja 1, 5000 kilos de CC-21». El prompt pide
+        rellenar la línea suelta, pero el LLM a veces crea otra al lado y salía «¿Qué pienso
+        quieres?» aunque lo acababa de decir. Una línea sin pienso y otra con pienso que se
+        completan (cada dato solo en una de las dos) son la misma línea."""
+        lineas = pedido.get("Lineas") or []
+        sueltas = [l for l in lineas if not l["Pienso"]]
+        con_pienso = [l for l in lineas if l["Pienso"]]
+        if len(sueltas) != 1 or len(con_pienso) != 1 or len(sueltas[0]["LineasPienso"]) != 1:
+            return
+        suelta, linea = sueltas[0]["LineasPienso"][0], con_pienso[0]
+        if not linea["LineasPienso"]:
+            linea["LineasPienso"] = [suelta]
+        elif len(linea["LineasPienso"]) == 1:
+            lp = linea["LineasPienso"][0]
+            if any(lp[c] and suelta[c] for c in ("Kilos", "Silo")):
+                return  # los dos dicen kilos o silo: son dos repartos, no se juntan
+            for c in ("Kilos", "Silo"):
+                lp[c] = lp[c] or suelta[c]
+        else:
+            return
+        pedido["Lineas"] = [linea]
+
+    def _silo_sin_decir_silo(self, pedido):
+        """Reloj, 29/11 03:24: «5.000 kilos de CC31 para el número 2». El LLM puso «número 2» en el
+        silo; otras veces lo pone en la granja (banco C2) y se pregunta. Con «La granja dos»
+        después, el silo 2 quedaba puesto sin que el granjero dijera «silo».
+
+        Un silo nuevo cuyo número va en la frase tras «número» o «para el/la», sin la palabra
+        silo y sin que se le haya preguntado por el silo, se quita: luego se pregunta.
+        """
+        texto_prev = _normalizar(self.prevState.get("Message_text"))
+        tokens = _matching._tokens_normalizados(self.userMessageText)
+        if "silo" in texto_prev or set(tokens) & (_matching.SILO | {"sitja", "sitjas"}):
+            return
+        previo = self._pedido_prev() or {}
+        silos_prev = {lp["Silo"] for l in previo.get("Lineas") or [] for lp in l["LineasPienso"]}
+        dudosos = {tokens[i] for i in range(1, len(tokens)) if tokens[i].isdigit()
+                   and (tokens[i - 1] in ("numero", "n") or (tokens[i - 1] in ("el", "la") and i > 1
+                                                              and tokens[i - 2] == "para"))}
+        for linea in pedido.get("Lineas") or []:
+            for lp in linea["LineasPienso"]:
+                if not lp["Silo"] or lp["Silo"] in silos_prev:
+                    continue
+                numero = [t for t in _matching._tokens_normalizados(lp["Silo"]) if t.isdigit()]
+                if numero and numero[-1] in dudosos:
+                    self._log("silo %r sin decir silo en %r: se pregunta", lp["Silo"], self.userMessageText)
+                    lp["Silo"] = ""
+
     def _normalizar_pedido(self, pedido):
         if not isinstance(pedido, dict):
             pedido = {}
         limpio = self.build_default_pedido()
         for campo in ("Granja", "FechaPedido", "LoteGranja", "Observaciones"):
             limpio[campo] = self._texto(pedido.get(campo))
+        # F2-13: el LLM rellena a veces Observaciones con «Ninguna», «N/A» o «-» (salía
+        # «Obs: Ninguna.» y se mandaba a Brain) y escribe el lote como «lote 3» o «tres»
+        # (volvía a preguntar el lote que acababa de decir).
+        if _normalizar(limpio["Observaciones"]) in self._OBS_VACIAS:
+            limpio["Observaciones"] = ""
+        limpio["LoteGranja"] = self._codigo_lote(limpio["LoteGranja"])
         lineas = pedido.get("Lineas")
         if isinstance(lineas, dict):
             lineas = [lineas]
@@ -473,6 +546,14 @@ class PedidoPiensoAgent:
         dudas = {"no", "nop", "espera", "esperate", "cambia", "corrige", "todavia"}
         return bool(palabras & dudas) or any(f in texto for f in ("un momento", "un segundo", "aun no"))
 
+    # Un «no» sin nada más («no», «no, espera», «mejor no», «aún no»).
+    _SOLO_NO = {"no", "nop", "espera", "esperate", "un", "momento", "segundo", "aun", "todavia",
+                "asi", "mejor", "pues", "bueno", "eso", "esta", "mal", "lo", "creo", "que"}
+
+    def _solo_niega(self):
+        palabras = set(_normalizar(self.userMessageText).split())
+        return bool(palabras & {"no", "nop"}) and palabras <= self._SOLO_NO
+
     def _menciona_salir(self):
         """Hay una palabra de salir en la frase («no, déjalo», «no quiero nada»)."""
         texto = _normalizar(self.userMessageText)
@@ -489,6 +570,25 @@ class PedidoPiensoAgent:
             r"|\b(?:lista|listado) de piensos\b",
             texto,
         ))
+
+    def _pide_consulta(self):
+        """«¿Qué silos tiene la granja 9?», «¿Cuánto cabe en el silo 2?» -> PP_INFO_SILOS;
+        «¿En qué etapa está la granja 1?» -> PP_INFO_PROGRAM. Solo preguntas sin kilos: «¿me
+        pones 5000 kilos en el silo 2?» es un pedido. None si no es una de estas."""
+        crudo = self.userMessageText
+        texto = _normalizar(crudo)
+        palabras = texto.split()
+        interrogativas = {"que", "cuantos", "cuanto", "cuales", "cual", "en", "dime", "y"}
+        if not palabras or ("?" not in crudo and palabras[0] not in interrogativas):
+            return None
+        if re.search(r"\b(?:kilos?|kg|quilos?|mil|toneladas?)\b", texto):
+            return None
+        if re.search(r"\b(?:que|cuantos|cuales) (?:silos|siglos)\b|\b(?:silos|siglos) (?:tiene|hay)\b"
+                     r"|\bcuanto (?:cabe|caben|entra|entran|admite)\b", texto):
+            return "PP_INFO_SILOS"
+        if re.search(r"\b(?:en )?(?:que|cual es la) etapa\b|\b(?:que|cual es el) programa\b", texto):
+            return "PP_INFO_PROGRAM"
+        return None
 
     # Palabras que hacen que una pregunta sobre una granja sea de otra cosa (silos, piensos, un
     # pedido): entonces manda el LLM o los detectores de arriba.
@@ -701,11 +801,19 @@ class PedidoPiensoAgent:
         # interrumpe, un despiste). Investigación UX del reloj.
         if estado_llm not in self.INFO_STATES and self._pide_resumen():
             estado_llm = model_parms["Estado"] = "PP_INFO_PEDIDO"
+        # F2-13 (P24, P25): «¿Qué silos tiene la granja 9?» a mitad de pedido. Con PP_CAPTURE el
+        # LLM cambiaba la granja del pedido y salía un error de etapa en vez de los silos.
+        if estado_llm not in self.INFO_STATES and self._pide_consulta():
+            estado_llm = model_parms["Estado"] = self._pide_consulta()
         # «¿Qué es el Robledal?»: la ficha de esa granja. El LLM unas veces lista todas
         # (PP_INFO_FARMS) y otras pregunta (PP_WAITING_REQUEST); los otros estados los respeta.
         if estado_llm in ("PP_WAITING_REQUEST", "PP_INFO_FARMS") and self._pregunta_por_granja():
             estado_llm = model_parms["Estado"] = "PP_INFO_PROGRAM"
-        if estado_llm in self.INFO_STATES:
+        # F2-13: un «sí» solo al resumen es un «sí» aunque el LLM conteste con una consulta
+        # (PP_INFO_PEDIDO: «te repito el pedido»); si no, unas veces se creaba y otras no.
+        si_al_resumen = (estado_prev == "PP_CONFIRM" and isinstance(prev.get("PedidoValidado"), dict)
+                         and self._usuario_afirma())
+        if estado_llm in self.INFO_STATES and not si_al_resumen:
             self.accion = "info"
             return
 
@@ -720,6 +828,12 @@ class PedidoPiensoAgent:
         if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict) and self._ids_creados():
             self._a_medias_sin_cambios(validado_prev, model_parms)
             return
+        # F2-13 (P20): ante un «no» solo al resumen el LLM unas veces deja el pedido, otras vacía
+        # las líneas, la granja o el pedido entero; salía «¿Qué pienso quieres?» o «¿Para qué
+        # granja es?» y se perdía el pedido. Un «no» sin ningún dato nuevo no cambia nada: abajo
+        # se contesta «¿Qué quieres cambiar?». Va después del «sí» y de salir («no, déjalo»).
+        if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict) and self._solo_niega():
+            model_parms["Pedido"] = [self._normalizar_pedido(copy.deepcopy(validado_prev))]
 
         pedidos = model_parms["Pedido"]
         if not any(self._tiene_datos(p) for p in pedidos):
@@ -766,6 +880,8 @@ class PedidoPiensoAgent:
 
         pedido = pedidos[0]
         self._conservar_observaciones(pedido)
+        self._juntar_dato_suelto(pedido)
+        self._silo_sin_decir_silo(pedido)
         pendiente_prev = prev.get("Pendiente") if isinstance(prev.get("Pendiente"), dict) else None
         self._pendiente_prev = pendiente_prev
 
@@ -1023,7 +1139,17 @@ class PedidoPiensoAgent:
     def _aplicar_eleccion_lote(self, pedido, pendiente):
         """Si el usuario dijo «el 3» o «la segunda», lo traducimos a uno de los lotes ofrecidos."""
         validos = [c["valor"] for c in pendiente.get("candidatos") or [] if isinstance(c, dict)]
-        if not validos or pedido["LoteGranja"] in validos:
+        if not validos:
+            return
+        # F2-13: manda lo que dice el granjero, no el LoteGranja que haya puesto el LLM. Con
+        # «El 2» el LLM unas veces pone el 02 y otras el 03 (el segundo); con «El tercero, dos.»
+        # (reloj, 29/11) puso el 03 y, vacío, salía el 02. Si la frase apunta a dos lotes, se
+        # vuelve a preguntar. Si no dice ningún número («el de junio»), vale lo del LLM.
+        de_la_frase, dudosa = self._lote_de_la_frase(validos)
+        if de_la_frase or dudosa:
+            pedido["LoteGranja"] = de_la_frase or ""
+            return
+        if pedido["LoteGranja"] in validos:
             return
         for texto in (pedido["LoteGranja"], self.userMessageText):
             indice = _matching.indice_ordinal(texto, len(validos))
@@ -1035,6 +1161,36 @@ class PedidoPiensoAgent:
             res = _stub_resolver(self.userMessageText, [(v, "") for v in validos])
         if res["estado"] == "ok":
             pedido["LoteGranja"] = res["valor"]
+
+    _NO_ES_LOTE = {"silo", "silos", "siglo", "siglos", "sitja", "sitjas", "granja", "granjas",
+                   "etapa", "etapas"}
+
+    def _lote_de_la_frase(self, validos):
+        """(lote, dudosa) según la frase del usuario al contestar «¿Qué lote? 02 o 03».
+
+        «la segunda» es la 2.ª opción; «el 3», «el 03», «el tercero» (no hay tercera) o «lote
+        tres» son el 03. Los números de kilos o de silo no cuentan. Si apunta a dos lotes
+        distintos («el segundo, el 2») o a uno que no está («el quinto»), dudosa=True.
+        """
+        frase = self.userMessageText
+        indice = _matching.indice_ordinal(frase, len(validos))
+        elegidos = {validos[indice]} if indice is not None else set()
+        if indice is not None:  # el ordinal ya ha elegido: no se vuelve a leer como número
+            frase = " ".join(t for t in _matching._tokens(frase) if t not in _matching.ORDINALES_ELECCION)
+        tokens = _matching._tokens_normalizados(frase)
+        fuera = False
+        for i, tok in enumerate(tokens):
+            if not tok.isdigit() or (i + 1 < len(tokens) and tokens[i + 1] in _matching.CANTIDAD):
+                continue
+            if i and tokens[i - 1] in self._NO_ES_LOTE:
+                continue
+            coinciden = {v for v in validos if str(v).isdigit() and int(v) == int(tok)}
+            elegidos |= coinciden
+            # Un ordinal que no está entre las opciones («el quinto» de dos) y no es un lote.
+            fuera = fuera or (not coinciden and any(t in _matching.ORDINALES for t in _matching._tokens(frase)))
+        if len(elegidos) == 1 and not fuera:
+            return elegidos.pop(), False
+        return None, bool(elegidos) or fuera
 
     # ------------------------------------------------------------------
     # Matching + datos que faltan (antes de las reglas de negocio)
@@ -1059,15 +1215,56 @@ class PedidoPiensoAgent:
                       if isinstance(c, dict) and c.get("valor") not in (None, "")]
         if not candidatos:
             return None
-        if texto in candidatos:
-            return texto
-        for frase in (texto, self.userMessageText):
-            indice = _matching.indice_ordinal(frase, len(candidatos))
-            if indice is not None:
-                return candidatos[indice]
         clave = {"granja": "Granja", "pienso": "Pienso", "silo": "Silo"}[tipo]
         entre = [o for o in opciones if str(o.get(clave, "")).strip() in candidatos]
-        res = self._matchear(tipo, texto, entre) if entre else None
+        # F2-13: elige la frase del usuario. El estado guarda el código del candidato y el
+        # prompt dice «si ya hay un código, déjalo»: con «No» o «¿Cómo?» el LLM lo copiaba y se
+        # daba por elegido (banco C2 a medias: «¿Qué granja: 0002?» -> «No» -> la 0002).
+        de_la_frase = self._candidato_de_la_frase(tipo, candidatos, entre)
+        if de_la_frase:
+            return de_la_frase
+        del_llm = texto if texto in candidatos else None
+        indice = _matching.indice_ordinal(texto, len(candidatos))
+        if del_llm is None and indice is not None:
+            del_llm = candidatos[indice]
+        res = self._matchear(tipo, texto, entre) if entre and del_llm is None else None
+        if res and res.get("estado") == "ok" and res.get("valor") not in (None, ""):
+            del_llm = str(res["valor"])
+        if del_llm is None:
+            return None  # el LLM ha puesto otra cosa («la granja 34300»): matching de siempre
+        # El LLM apunta a un candidato que la frase no elige: se vuelve a preguntar.
+        textos = [str(c.get("texto") or c.get("valor")) for c in pendiente.get("candidatos")
+                  if isinstance(c, dict) and c.get("valor") not in (None, "")]
+        inicio = "Vale. " if self._usuario_niega() else ""
+        raise _PedidoNoListo(
+            f"{inicio}¿Qué {tipo}: {' o '.join(textos[:3])}? Si no, dime cuál.",
+            f"{inicio}¿Qué {tipo}? Dímelo otra vez.",
+            pendiente=copy.deepcopy(pendiente),
+        )
+
+    # Respuestas que aceptan el único candidato ofrecido («¿Qué granja: 0002?» -> «Sí, esa»).
+    _SI_CANDIDATO = {"si", "vale", "ok", "claro", "correcto", "exacto", "esa", "ese", "eso", "esta",
+                     "este", "perfecto", "venga", "dale", "d", "dacord", "endavant"}
+
+    def _candidato_de_la_frase(self, tipo, candidatos, entre):
+        """El candidato que elige la frase del usuario («la segunda», «sí» si solo hay uno, «El
+        Robledal», «la 2»), o None si la frase no elige ninguno."""
+        frase = self.userMessageText
+        indice = _matching.indice_ordinal(frase, len(candidatos))
+        if indice is not None:
+            return candidatos[indice]
+        if self._usuario_niega():
+            return None
+        # Solo un «sí» sin nada más: «sí, pero la granja 3» no elige la 0002.
+        palabras = set(_normalizar(frase).split())
+        si = self._SI_CANDIDATO | _SI_NUCLEO
+        if (len(candidatos) == 1 and palabras & si and palabras <= si | _SI_RELLENO
+                and "?" not in frase):
+            return candidatos[0]
+        try:
+            res = self._matchear(tipo, frase, entre) if entre else None
+        except Exception:
+            res = None
         if res and res.get("estado") == "ok" and res.get("valor") not in (None, ""):
             return str(res["valor"])
         return None
@@ -1304,6 +1501,13 @@ class PedidoPiensoAgent:
         """
         if not fecha_texto:
             return opcionales.formato_fecha(opcionales.fecha_entrega())
+        # F2-13: el prompt pide YYYYMMDD, pero el LLM a veces escribe 2026-12-05 o 05/12/2026 y
+        # salía «No entiendo la fecha de entrega» en vez del resumen.
+        iso = re.fullmatch(r"\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s*", fecha_texto)
+        europea = re.fullmatch(r"\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*", fecha_texto)
+        if iso or europea:
+            anio, mes, dia = iso.groups() if iso else europea.groups()[::-1]
+            fecha_texto = f"{anio}{int(mes):02d}{int(dia):02d}"
         try:
             pedida = datetime.strptime(fecha_texto, "%Y%m%d").date()
         except ValueError:
