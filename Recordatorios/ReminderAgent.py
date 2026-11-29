@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta
 
 from PedidoPienso import ruido_voz  # ruido que la transcripción convierte en frases; «gracias» suelto
+from PedidoPienso import bucles  # la misma respuesta dos veces seguidas: se orienta (F2-13)
 from PedidoPienso import tarjetas  # [INFO] [ELIGE] [CONFIRMA] [OK] [ERROR] (investigación UX)
 from Recordatorios import consultas, fechas
 from PedidoPienso import historial  # registro local de cada mensaje y copia en Telegram (PedidoPienso/historial.py)
@@ -22,8 +23,10 @@ RE_SALIR = re.compile(
     r"(?:salir|sal|salgo|terminar|termina|terminamos|acabar|adios|hasta luego|fin|"
     r"cancelar|cancela|cancelalo|olvidalo|dejalo|nada|nada mas|ya esta|volver|atras|"
     r"sortir|surt|prou|deixa ho|"
+    # F2-13: faltaban estas (y en catalán «ja està», «adéu»).
+    r"ja esta|adeu|fins despres|fins aviat|me voy|dejalo estar|acabamos|salut|"
     r"salud)"  # «salir» mal transcrito por Brain (prueba real del 29/11); solo como frase entera
-    r"(?: por favor| del agente| de aqui| de recordatorios)*$"
+    r"(?: por favor| del agente| de aqui| de recordatorios| gracias| muchas gracias)*$"
 )
 RE_SI = re.compile(
     r"^(?:(?:pues|bueno|y|ah) )?"
@@ -31,7 +34,19 @@ RE_SI = re.compile(
     r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien|"
     r"ponlo|ponla|ponmelo|ponmela|por supuesto|genial|estupendo|afirmativo|"
     r"me parece bien|esta bien|igualmente|"
-    r"d acord|endavant|vinga|perfecte|correcte|fes ho)\b"
+    r"d acord|endavant|vinga|perfecte|correcte|fes ho|"
+    r"confirma|confirmalo|confirmala|sip|clar)\b"  # F2-13: «confírmalo» no creaba
+)
+# F2-13: palabras de salir que nunca son un «sí» («vale, salir» creaba o cancelaba si el LLM no
+# proponía REM_EXIT). Sin «cancela»: «vale, cancela» a «¿Cancelo el #12?» sí es cancelarlo.
+RE_SALIR_NO_SI = re.compile(
+    r"\b(?:salir|sal|salgo|sortir|surt|terminar|termina|adios|adeu|hasta luego|me voy|"
+    r"dejalo|dejala|olvidalo|olvidala|deixa ho|prou)\b"
+)
+# F2-13: con estas, «quiero pedir pienso» deja el recordatorio a medias sin preguntar «¿Lo dejo?»
+# («déjalo, quiero pedir pienso»). «sal» no está: «recuérdame echar sal» es la sal.
+RE_DEJA = re.compile(
+    r"\b(?:salir|sortir|terminar|dejalo|dejala|olvidalo|olvidala|deixa ho|cancela|cancelalo|cancelala)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
 # Palabras de salir dentro de una frase más larga («no, quiero salir»).
@@ -79,7 +94,12 @@ RE_CREAR = re.compile(
 # (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no se cierra, el granjero que
 # pide pienso se queda atrapado aquí. Lo decide el código con palabras clave, no el LLM.
 # «grajas»: así escribió la voz «granjas» en el reloj (29/11, «Dime cuántas grajas tengo»).
-RE_OTRO_AGENTE = re.compile(r"\b(?:piensos?|kilos de|granjas?|grajas?|silos?)\b")
+# F2-13: «¿Qué piensas hay?» (así escribió la voz «¿qué piensos hay?», registro de Luca 01:08),
+# «hacer un pedido» y en catalán «pinso», «sitja», «quilos de». «¿Qué piensas?» a secas no.
+RE_OTRO_AGENTE = re.compile(
+    r"\b(?:piensos?|kilos de|granjas?|grajas?|silos?|pinsos?|sitjas?|sitges|quilos de"
+    r"|piensas (?:hay|ahi|tienes|tengo|tiene|puedo)|(?:hacer|haz|hazme) un pedido)\b"
+)
 # Con estas palabras sí es un recordatorio aunque hable de pienso («recuérdame pedir pienso
 # mañana»). Mismas palabras que usa PedidoPienso para mandar al granjero aquí.
 RE_ES_RECORDATORIO = re.compile(
@@ -140,7 +160,8 @@ RE_MOVER_ID = re.compile(
 # 29/11: «Ninguno.» volvía a enseñar la lista).
 RE_NINGUNO = re.compile(
     r"^(?:pues |no,? )?(?:ninguno|ninguna|ningun|ni uno|nada|no)"
-    r"(?: de (?:los|las) dos| de ellos| de ellas)?(?: por favor| gracias)?$"
+    r"(?: de (?:los|las) dos| de ellos| de ellas| de esos| de estos| de esas| de estas)?"
+    r"(?: por favor| gracias)?$"
 )
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
@@ -149,7 +170,7 @@ RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # para mañana» es una preposición y frenaba la creación (auditoría).
 RE_DUDA = re.compile(
     r"\b(?:no|espera|esperate|para(?=\s*$|\s+(?:para|ya|espera|no)\b)|un momento|un segundo|"
-    r"todavia|aun no|mejor no|"
+    r"todavia|aun no|mejor no|ni hablar|de ninguna manera|nanai|"
     r"cambia|cambialo|cambiar|corrige|olvida)\b"
 )
 
@@ -192,6 +213,9 @@ class ReminderAgent:
         self.prefijo = ""               # «No te he entendido.» delante del resumen (R6)
         self.repetir_tal_cual = False     # resumen restaurado: no se vuelve a avisar de duplicados
         self.mover = None                 # qué hacer en processResponse para mover uno (funcionalidad 3)
+        # Lo último que dijo el reloj, antes de que cambio_de_agente toque prevState (bucles, F2-13).
+        self.texto_anterior = (str(self.prevState.get("Message_text") or "")
+                               if isinstance(self.payload.get("previous_state"), dict) else "")
 
     def end_conversation(self):
         """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
@@ -273,10 +297,25 @@ class ReminderAgent:
         return all(str(a.get(k) or "").strip() == str(b.get(k) or "").strip() for k in campos)
 
     def es_salida(self):
-        return bool(RE_SALIR.match(normalizar_frase(self.userMessageText)))
+        crudo = self.userMessageText or ""
+        # F2-13: «No, salir»: un «no» con pausa delante también es salir. «No quiero salir», no.
+        m = re.match(r"\s*no\s*[,.;:!]+\s*(.+)$", crudo, re.IGNORECASE)
+        texto = normalizar_frase(m.group(1) if m else crudo)
+        # «Vale, salir», «sí, salir», «bueno, adiós»: sin el relleno de delante. «Vale, cancela»
+        # no: a «¿Cancelo el #12?» es cancelarlo (F2-03).
+        sin_relleno = re.sub(r"^(?:(?:vale|si|bueno|pues|ok|okey|venga)\s+)+", "", texto)
+        if sin_relleno != texto and sin_relleno.startswith("cancel"):
+            sin_relleno = texto
+        return bool(RE_SALIR.match(sin_relleno))
 
     def es_afirmacion(self):
-        return bool(RE_SI.match(normalizar_frase(self.userMessageText)))
+        texto = normalizar_frase(self.userMessageText)
+        # F2-13: no es un «sí» si dice salir («vale, salir»), pone una condición («sí, pero…») o
+        # pregunta («sí, ¿y a qué hora suena?»): se vuelve a preguntar, como en PedidoPienso.
+        if (RE_SALIR_NO_SI.search(texto) or re.search(r"\bpero\b", texto)
+                or "?" in (self.userMessageText or "")):
+            return False
+        return bool(RE_SI.match(texto))
 
     def es_negacion(self):
         """«no», o cualquier duda («vale, no, espera»): no se confirma."""
@@ -336,14 +375,16 @@ class ReminderAgent:
             return None  # habla de los ya creados («el de pedir pienso»)
         if not self.pide_otro_agente(texto):
             return None
-        return "preguntar" if self.hay_recordatorio_a_medias() else "dejar"
+        # «Déjalo, quiero pedir pienso»: ya ha dicho que lo deja, no se le pregunta (F2-13).
+        return "preguntar" if self.hay_recordatorio_a_medias() and not RE_DEJA.search(texto) else "dejar"
 
     def aplicar_cambio_de_agente(self, decision):
         parms = self.chatGPTResponse["ModelParms"]
         cambio = self.prev_parms().get("CambioAgente")
         if decision == "dejar":
             self.set_estado("REM_EXIT")  # processResponse cierra la conversación
-            inicio = "Vale, dejo el recordatorio." if isinstance(cambio, dict) else "Esto es para recordatorios."
+            dejado = isinstance(cambio, dict) or self.hay_recordatorio_a_medias()
+            inicio = "Vale, dejo el recordatorio." if dejado else "Esto es para recordatorios."
             self.set_message(
                 f"{inicio} Dime otra vez lo del pienso y te atiende el agente de pedidos.",
                 "Dime otra vez lo del pienso.",
@@ -839,7 +880,8 @@ class ReminderAgent:
                 self.cancelar_id = otro
                 self.set_estado("REM_CANCEL")
                 return True
-            if self.es_negacion() and not RE_SALIR_PALABRA.search(texto):
+            # «Ninguno» a «¿Cancelo el #12?» también es que no (F2-13: volvía a enseñar la lista).
+            if (self.es_negacion() or RE_NINGUNO.match(texto)) and not RE_SALIR_PALABRA.search(texto):
                 parms["Reminder"] = self.prev_reminder()
                 # No REM_CANCEL: processResponse volvería a buscar qué cancelar.
                 a_medias = self.aviso_recordatorio_a_medias()
@@ -1578,7 +1620,23 @@ class ReminderAgent:
         estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
         return tarjetas.CONFIRMA if estado == "REM_CONFIRM" else None
 
+    def evitar_bucle(self):
+        """F2-13: si el reloj iba a repetir lo mismo que en el mensaje anterior («¿Qué recordatorio
+        quieres retrasar?» dos veces, registro de Luca 01:41), se dice qué se espera con un
+        ejemplo y «di salir para terminar». Solo cambia el texto; el estado sigue igual. No en
+        las consultas (repetir la lista es la respuesta) ni al cerrar."""
+        estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
+        if (self.delete_conversation_requested or getattr(self, "ruido", False)
+                or estado in self.INFO_STATES or estado in self.EXIT_STATES):
+            return
+        nuevo = bucles.orientar(self.chatGPTResponse.get("Message_text"),
+                                self.chatGPTResponse.get("Message_voice"),
+                                self.texto_anterior, bucles.pista_recordatorios)
+        if nuevo:
+            self.chatGPTResponse["Message_text"], self.chatGPTResponse["Message_voice"] = nuevo
+
     def build_result(self):
+        self.evitar_bucle()
         reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         voice_reply = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
         result = {
