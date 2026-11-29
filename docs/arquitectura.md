@@ -50,19 +50,19 @@ Se mantiene (es lo que hay que saber explicar en la demo):
 
 ### P2: después de las pruebas por voz (una PR cada uno, con sus tests)
 
-3. **Quitar los stubs de `PedidoPiensoAgent.py`** (`_stub_*`, `_StubMatching`, los
+3. **Quitar los stubs de `PedidoPiensoAgent.py`** (#61) (`_stub_*`, `_StubMatching`, los
    `try/except ImportError`; unas 80 líneas). `matching.py` y `validaciones.py` llevan días en
    `main`. Ojo: `_stub_resolver` **sí se usa** (elige el lote): renombrarlo, no borrarlo.
    - `PedidoPiensoAgent.py`. Hecho en la rama local del ADR-001 (`f89c54b`): se puede reaprovechar.
-4. **Una sola `etapa_actual`.** Hay dos: `validaciones.etapa_actual` (la que aplica la regla 6)
+4. **Una sola `etapa_actual`** (#62). Hay dos: `validaciones.etapa_actual` (la que aplica la regla 6)
    y `opcionales.etapa_actual` (la de la pista y el mensaje de granja). La de `validaciones`
    lanza `TypeError` si Brain manda `Real` como texto (`"10" > 0`); la de `opcionales` no.
    Que `validaciones` use la de `opcionales`.
    - `validaciones.py` (Samuel).
-5. **Una sola pareja de límites de kilos.** `validaciones.KILOS_MIN_PEDIDO/KILOS_MAX_PEDIDO`
+5. **Una sola pareja de límites de kilos** (#63). `validaciones.KILOS_MIN_PEDIDO/KILOS_MAX_PEDIDO`
    y `opcionales.KILOS_MIN/KILOS_MAX` valen lo mismo (5000/27000) pero están dos veces.
    - `validaciones.py`, `opcionales.py`.
-6. **Vocabulario común en `PedidoPienso/lexico.py`** (normalizar, catalán, palabras de
+6. **Vocabulario común en `PedidoPienso/lexico.py`** (#64) (normalizar, catalán, palabras de
    recordatorio). Ya diverge:
    - Recordatorios no entiende «cancella» para salir; PedidoPienso sí.
    - PedidoPienso no reconoce «avísamelo» como cosa de Recordatorios; Recordatorios sí.
@@ -75,7 +75,7 @@ Se mantiene (es lo que hay que saber explicar en la demo):
 
 ### P3: después de la demo
 
-7. **Partir los dos agentes grandes.** Los detectores de intención (`_usuario_afirma`,
+7. **Partir los dos agentes grandes** (#65). Los detectores de intención (`_usuario_afirma`,
    `_usuario_niega`, `_usuario_quiere_salir`, `_pide_resumen`…) son funciones del texto y
    podrían ir a un módulo puro, como `matching.py`. Después, pasar el orden de prioridades del
    punto 2 a una tabla de reglas (la «opción C ligera» del ADR-001).
@@ -116,5 +116,12 @@ solo se queda con `Pedido` y `Estado` de lo que él devuelve; lo demás se lee d
 
 ## Issues
 
-Las propuestas P2 y P3 (puntos 3 a 7) necesitan un issue cada una para repartirlas. Están
-pendientes de que el equipo diga si las quiere antes o después de la demo.
+| Punto | Issue | Cuándo |
+|---|---|---|
+| 3. Quitar stubs | #61 | Tras las pruebas por voz |
+| 4. Una sola `etapa_actual` | #62 | Tras las pruebas por voz |
+| 5. Límites de kilos | #63 | Tras las pruebas por voz |
+| 6. `lexico.py` común | #64 | Tras las pruebas por voz |
+| 7. Partir los agentes | #65 | Tras la demo |
+
+Los puntos 1 y 2 (P1) son solo documento o comentarios y no llevan issue; los 8 y 9 son notas.
