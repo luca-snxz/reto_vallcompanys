@@ -160,7 +160,8 @@ python app.py                               # terminal 2 (se registra solo en Br
 ```
 
 **Ojo con el trabajo en equipo:** hay **un solo reloj** (`raton8`), y Brain envía sus
-mensajes a la **última** URL registrada. **Solo Luca** ejecuta `python app.py` con ngrok.
+mensajes a la **última** URL registrada. **Solo el PC principal** ejecuta `python app.py` con
+ngrok: **desde el 29/11 es el de Eric** (antes, el de Luca; ver F2-08 en `docs/tareas/FASE2.md`).
 Los demás **nunca** ejecutan `python app.py` (al arrancar se registra y le roba el reloj):
 para probar usan `python tools/chat.py PedidoPienso` (o `Recordatorios`), que llama al
 mismo `/agent` y al mismo LLM sin registrar nada.
@@ -238,7 +239,8 @@ Son reglas de la organización o cosas que rompen el proyecto si se saltan:
 - El firmware, solo lo que dice «Firmware: qué se puede tocar» (sección 2).
 - Acceso a Brain solo con `self.brain_api[...]`; nada de HTTP propio ni de importar de `app.py`.
 - Mantener `ModelName` y la estructura del JSON de cada agente.
-- **Solo Luca ejecuta `python app.py`** (un solo reloj: quien lo arranca se queda con él).
+- **Solo el PC principal (ahora el de Eric) ejecuta `python app.py`** (un solo reloj: quien lo
+  arranca se queda con él). Para cambiar de PC principal, el anterior para su servidor primero.
   Los demás prueban con `tools/chat.py` y `tools/escenarios.py`.
 - Nunca a GitHub: `.env`, la URL o el token de ngrok, `registros/`, claves.
 - El LLM propone y el código decide: nada se crea ni se cancela sin un «sí» al resumen.

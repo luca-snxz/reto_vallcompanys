@@ -144,8 +144,25 @@ def _juntar_letras(tokens):
     return salida
 
 
+# En catalán «u» es 1, y la voz lo pega a la palabra de antes: «granja u» llegó como
+# «Granjaú» y «sitja u» como «Sitjaú» (prueba P31 del reloj, 29/11).
+_TRAS_U = {"granja", "sitja", "silo", "lot", "lote"}
+
+
+def _u_catalana(tokens):
+    salida = []
+    for tok in tokens:
+        if tok.endswith("u") and tok[:-1] in _TRAS_U:
+            salida += [tok[:-1], "1"]
+        elif tok in ("u", "un") and salida and salida[-1] in _TRAS_U:
+            salida.append("1")
+        else:
+            salida.append(tok)
+    return salida
+
+
 def _tokens_normalizados(texto):
-    tokens = _romanos_tras_silo(_tokens(texto))
+    tokens = _romanos_tras_silo(_u_catalana(_tokens(texto)))
     return _juntar_letras(_numeros_en_letra(tokens))
 
 
@@ -323,15 +340,35 @@ def resolver_granja(texto, farms):
 
 # --------------------------------------------------------------------------- pienso
 
+# Cómo escribe la voz del reloj la «ce» de los códigos (pruebas por voz del 29/11): «CC-31»
+# llegó como «FC 31», «FC-21» y «CF41» (3 de 4 veces). La F por C es tan constante que se
+# corrige sin preguntar: el resumen enseña el código bueno y el granjero lo confirma (regla 9).
+_LETRAS_COMO_C = str.maketrans({"f": "c", "s": "c", "z": "c"})
+# Una letra sola («S21»: «ce ce vint-i-u» en catalán, prueba P31) puede ser otro código: se pregunta.
+_LETRA_SOLA = {"s", "c", "f", "z", "se", "ce", "ese"}
+
+
 def _letras_voz(palabras, prefijos):
-    """La voz cambia la «C» por «G» ('gc' -> 'cc', 'gm' -> 'cm'). Devuelve (palabras, si
-    se ha corregido alguna): una corrección no es segura, así que el resultado se pregunta."""
+    """Corrige las letras que la voz cambia. Devuelve (palabras, si hay que preguntar):
+
+    - «fc», «cf», «sc» -> «cc»; «fm» -> «cm»: se da por buena (ver _LETRAS_COMO_C).
+    - «gc» -> «cc», «gm» -> «cm»: no es segura, así que el resultado se pregunta.
+    - «s» o «ce» sola -> «cc» (si existe): también se pregunta."""
     salida, corregido = [], False
     for palabra in palabras:
-        if palabra not in prefijos and "g" in palabra and len(palabra) <= 3:
-            cambiada = palabra.replace("g", "c")
-            if cambiada in prefijos:
+        if palabra not in prefijos and len(palabra) <= 3:
+            cambiada = palabra.translate(_LETRAS_COMO_C)
+            if cambiada != palabra and cambiada in prefijos:
                 salida.append(cambiada)
+                continue
+            if "g" in palabra:
+                cambiada = cambiada.replace("g", "c")
+                if cambiada in prefijos:
+                    salida.append(cambiada)
+                    corregido = True
+                    continue
+            if palabra in _LETRA_SOLA and "cc" in prefijos:
+                salida.append("cc")
                 corregido = True
                 continue
         salida.append(palabra)
