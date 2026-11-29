@@ -952,10 +952,18 @@ class PedidoPiensoAgent:
             errores = [e for e in resultado.get("errores") or [] if e] or ["El pedido no es válido."]
             texto = " ".join(errores[:2]) + self._pista_etapa(normalizado, errores) + " ¿Qué cambio?"
             voz = errores[0] + " ¿Qué cambio?"
-            # Insiste con lo mismo («me dan igual las restricciones»): repetir el error tal
-            # cual parece que no le hemos oído. Se le dice que la regla no se puede saltar.
             anterior = self._texto(self.prevState.get("Message_text"))
-            if anterior.endswith(texto):
+            previo = self._pedido_prev()
+            cambiado = bool(previo) and self._canon(previo) != self._canon(normalizado)
+            repartos = sum(len(l.get("LineasPienso") or []) for l in normalizado.get("Lineas") or [])
+            if cambiado and (repartos > 1 or anterior.endswith(texto)):
+                # Reloj, 29/11 (Can Rovira): el granjero cambiaba de silo y el LLM se quedaba con
+                # la línea vieja («11000 kg silo 2»); el error no cambiaba y no se veía por qué.
+                # Decir lo que hay apuntado deja ver la línea que sobra.
+                texto = f"Llevo: {self._lineas_txt(normalizado)}. " + texto
+            elif anterior.endswith(texto):
+                # Insiste con lo mismo («me dan igual las restricciones»): repetir el error tal
+                # cual parece que no le hemos oído. Se le dice que la regla no se puede saltar.
                 texto = "Esa regla no me la puedo saltar. " + texto
                 voz = "No puedo saltarme esa regla. " + voz
             self.set_message(texto, voz, tarjetas.ERROR)

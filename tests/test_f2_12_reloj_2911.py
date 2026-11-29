@@ -92,5 +92,47 @@ class GranjasDentroDeRecordatoriosTest(unittest.TestCase):
                 self.assertIn("pienso", r["reply"].lower())
 
 
+class LineaViejaEnCanRoviraTest(unittest.TestCase):
+    """Reloj 03:47-03:50: el LLM se quedó con «CM 11000 kg silo 2» mientras Samuel cambiaba de
+    silo; el error no cambiaba y salía «Esa regla no me la puedo saltar» aunque no insistía.
+    Turnos y JSON del LLM copiados de registros/ (lo que pasó de verdad)."""
+
+    TURNOS = [
+        ("Quiero hacer un pedido para Can Rovira, para el Silo 1 de CM20, 5.000 kilitos.", "PP_CONFIRM",
+         "Can Rovira", [("CM20", "Silo 1", "5000")], ""),
+        ("No, quiero para el silo 2", "PP_CAPTURE", "0003", [("CM-20", "2", "5000")], "04"),
+        ("Pues entonces, CM30, 11.000 kilitos.", "PP_CAPTURE", "0003", [("CM30", "2", "11000")], "04"),
+        ("Pues para el silo 3, 7.000", "PP_CAPTURE", "0003", [("CM-30", "2", "11000"), ("CM-30", "3", "7000")], "04"),
+        ("Pues CM40, lo que te he dicho.", "PP_CAPTURE", "0003", [("CM-40", "2", 11000), ("CM-40", "3", 7000)], "04"),
+        ("En el siglo III, 9.000 kilos de CM40.", "PP_CAPTURE", "0003", [("CM-40", "2", "11000"), ("CM-40", "3", "9000")], "04"),
+    ]
+
+    def test_dice_lo_que_lleva_y_no_que_insiste(self):
+        import test_f2_10_base_de_datos as td
+        brain = td.BrainDatos()
+        r = None
+        respuestas = []
+        for texto, estado_llm, granja, lineas, lote in self.TURNOS:
+            p = td.pedido(granja, lineas, lote=lote)
+            p["FechaPedido"] = "20261130" if lote else ""
+            r = td.turno(brain, texto, estado_llm, [p], r["agent_state"] if r else None)
+            respuestas.append(r["reply"])
+        # «para el silo 3, 7.000»: ya enseña las dos líneas, así se ve la de 11000 que sobra.
+        self.assertIn("Llevo: CM-30 11000 kg silo 2, 7000 kg silo 3.", respuestas[3])
+        # «En el siglo III, 9.000 kilos de CM40»: cambió el pedido, no insistió.
+        self.assertNotIn("no me la puedo saltar", respuestas[5])
+        self.assertIn("Llevo: CM-40 11000 kg silo 2, 9000 kg silo 3.", respuestas[5])
+        self.assertEqual(brain.creados, [])
+
+    def test_insistir_igual_sigue_diciendo_que_no_se_puede(self):
+        import test_f2_10_base_de_datos as td
+        brain = td.BrainDatos()
+        p = [td.pedido("0003", [("CM-30", "1", "5000")], lote="04")]
+        r = td.turno(brain, "5000 de CM-30 en el silo 1 de la granja 3", "PP_CAPTURE", p)
+        r = td.turno(brain, "me da igual, ponlo", "PP_CAPTURE", p, r["agent_state"])
+        self.assertIn("no me la puedo saltar", r["reply"])
+        self.assertNotIn("Llevo:", r["reply"])
+
+
 if __name__ == "__main__":
     unittest.main()
