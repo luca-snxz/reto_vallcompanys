@@ -4,7 +4,7 @@ Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba ti
 (`P01`…). Se dicen las frases en orden, una por grabación (BOOT, hablar, BOOT).
 
 **Antes de empezar**
-- El servidor del reloj arrancado en el PC de Luca (`python app.py` + ngrok) con `main` al día.
+- El servidor del reloj arrancado en el PC principal (desde el 29/11, el de Eric: `python app.py` + ngrok) con `main` al día.
 - **La columna «Antes» dice qué hacer antes de cada prueba:**
   - **«salir»**: di «salir» (una grabación) antes de la frase de la prueba. La anterior dejó la
     conversación abierta y, sin salir, la frase iría al mismo agente con lo que tenía a medias.
@@ -18,7 +18,7 @@ Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba ti
 - Cuando una casilla dice «A» → «B», son grabaciones seguidas: primero A, después B.
 - Las marcadas con 💾 crean o cancelan algo de verdad en Brain. El resto no escribe nada.
 
-**Cómo se revisan los resultados.** Todo lo que pasa queda en `registros/` del PC de Luca: lo que
+**Cómo se revisan los resultados.** Todo lo que pasa queda en `registros/` del PC principal: lo que
 se oyó, lo que propuso el LLM, lo que decidió el código y la respuesta. Basta con apuntar el
 número de las pruebas que salgan mal (y, si se quiere, qué se esperaba). Claude lo lee con:
 
@@ -58,11 +58,11 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | P08 | **«salir»** | «5000 kilos de CC-21 en el silo 7 de la granja 1» | Dice que Los Almendros no tiene el silo 7 y cuáles tiene. | 5 |
 | P09 | **«salir»** | «6000 kilos de CC-21 en el silo 1 de la granja 1» | Rechaza: solo quedan 5900 kg de la etapa 2. | 6 |
 | P10 | **«salir»** | «5000 kilos de CC-41 en el silo 1 de la granja 1» | Rechaza: CC-41 es de la etapa 4 y la granja no llega. | 6 |
-| P11 | **«salir»** | «5000 kilos de CM-30 en el silo 1 de la granja 3» | Rechaza: en Can Rovira el silo 1 solo admite CM-20. | 6 |
+| P11 | **«salir»** | «5000 kilos de CM-30 en el silo 1 de la granja 3» | Rechaza: «En el silo 1 va CM-20, no CM-30». Si sale «Algo ha fallado», apúntalo: el 29/11 pasó dos veces aunque el servidor contestó (la causa no se sabe; con el reloj por USB se ve en el monitor serie). | 6 |
 | P12 | **«salir»** | «5000 kilos de CC-21 en el silo 1 de la granja 3» | Rechaza: CC-21 no es para granjas de madres. | 6 |
 | P13 | **«salir»** | «Para la granja nueve silo dos, seis mil kilos de ce ce cuarenta y uno» | Entiende granja 0009, silo 2 y CC-41 (o pregunta si duda). Nunca elige al azar. | 7 |
-| P14 | **«salir»** | «Quiero pienso para Los Olivos» | Entiende 0009 por el nombre y pregunta lo que falta. | 7 |
-| P15 | **«salir»** | «4000 kilos de CC-21 en el silo 1 de la granja 1» | Rechaza: el mínimo es 5000 kg. | 8 |
+| P14 | **«salir»** | «Quiero pienso para Los Olivos» | Entiende 0009 por el nombre. Dice que la etapa 3 ya está cubierta (caben 2000 kg más) y que ya se puede pedir CC-41 (etapa 4). | 7 |
+| P15 | **«salir»** | «4000 kilos de CC-21 en el silo 1 de la granja 1» | Rechaza: el mínimo es 5000 kg. (Si al salir la voz escribe «Muchas gracias», contesta «De nada. Para terminar, di salir» y no cambia nada.) | 8 |
 | P16 | **«salir»** | «5000 kilos de CC-21 en el silo 1 y 3000 de CC-31 en el silo 3 de la granja 1» | Resumen con dos piensos, total 8000 kg. | 2 |
 | P17 | **«salir»** | «6000 kilos de CC-31 para la granja 1, 3000 en el silo 1 y 3000 en el silo 3» | Resumen con un pienso repartido en dos silos. | 2 |
 | P18 | **«salir»** | «5000 de CC-21 en el silo 1 de la granja 1 y 5000 en el silo 1 de la granja 9» | Dice que cada pedido es de una sola granja y pregunta cuál. | 1 |
@@ -78,17 +78,17 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | P23 | **«salir»** | «¿Qué piensos hay?» | Tarjeta INFO con los piensos. |
 | P24 | **«salir»** | «¿Qué silos tiene la granja 9?» → «¿Y cuánto cabe en el 2?» | Los silos de Los Olivos; después «El silo 2 de Los Olivos admite 11000 kg». |
 | P25 | **«salir»** | «¿En qué etapa está la granja 1?» | Etapa 2, pienso CC-21 y lo que queda. |
-| P26 | **«salir»** | «5000 kilos de CC-31 para la granja 2 en el silo 1» → «¿Qué llevo?» | Primero pregunta el lote; después repite lo que lleva el pedido, sin cambiar nada. |
+| P26 | **«salir»** | «5000 kilos de CC-31 para la granja 2 en el silo 1» → «¿Qué llevo?» → «El 3» | Pregunta el lote. Con «¿Qué llevo?» dice lo que lleva («CC-31 5000 kg silo 1») y lo que falta («Falta el lote: 02 o 03»), sin cambiar nada. «El 3» elige el lote y enseña el resumen. |
 | P27 | **«salir»** | «Quiero 30000 kilos de CC-41 para la granja 9, 16000 en el silo 6 y 14000 en el silo 5» | Resumen que dice que hará 2 pedidos (cada uno entre 5000 y 27000). |
-| P28 | **«salir»** | «5000 kilos de CC-21 en el silo 1 de la granja 1 para el sábado» | La entrega pasa al lunes o al martes (corte de las 13:00). |
+| P28 | **«salir»** | «5000 kilos de CC-21 en el silo 1 de la granja 1 para el sábado» | El sábado no hay reparto: la entrega pasa al lunes siguiente. El resumen dice el día («entrega lun 07/12» si se prueba la semana del 29/11). |
 | P29 | **«salir»** | «5000 kilos de CC-21 en el silo 1 de la granja 1, que llamen antes de venir» | El resumen lleva «Obs: Llamar antes de venir». |
 | P30 | seguir, **sin salir** | «Te paso el plomo por whatsapp luego» | No lo mete en observaciones. Repite el resumen o la pregunta. |
-| P31 | **«salir»** | «Vull demanar sis mil quilos de CC-21 a la sitja 1 de la granja 1» | Lo entiende en catalán. |
-| P32 | seguir, **sin salir** | «Pon un recordatorio» | «Tienes un pedido a medias. ¿Lo dejo?» |
+| P31 | **«salir»** | «Vull demanar sis mil quilos de CC-21 a la sitja 1 de la granja 1» | Lo entiende en catalán. La voz suele escribir «a la Sitjaú de la Granjaú» y «S21»: entiende granja 1 y silo 1, y pregunta si S21 es CC-21 (una letra sola no es segura). |
+| P32 | seguir, **sin salir** | «Pon un recordatorio» | «Tienes un pedido a medias. ¿Lo dejo?». También si P31 dio error: lo que entendió de P31 sigue a medias. |
 | P33 | seguir, **sin salir** | «No hace falta» | «Vale, seguimos» y la misma pregunta de antes. |
-| P34 | **«salir»** | «Avísame mañana a las 7» → otra vez «Avísame mañana a las 7» | La primera vez cierra y pide repetirlo (Brain no cambia de agente sola). La segunda contesta Recordatorios: «¿de la mañana o de la tarde?». |
-| P35 | **«salir»** | «Hola» → «¿Qué puedes hacer?» | Saludo corto y qué sabe hacer. |
-| P36 | seguir, **sin salir** | Ruido o «eh…» | Pide repetirlo, sin inventar un pedido. |
+| P34 | **«salir»** | «Avísame mañana a las 7» | Contesta Recordatorios directamente: «¿A las 7 de la mañana o de la tarde?». Al salir, Brain vuelve a elegir agente con la frase siguiente. |
+| P35 | **«salir»** | «Hola» → «¿Qué puedes hacer?» | Saludo corto y qué sabe hacer. Ojo: esto lo contesta Brain, no nuestros agentes (el 29/11 no llegó al servidor). Solo se mira que no cree nada. |
+| P36 | seguir, **sin salir** | Ruido o «eh…» | Pide repetirlo, sin inventar un pedido. Si la voz escribe una frase de subtítulos («Subtítulos por la comunidad de Amara.org»), contesta «No te he oído bien» y repite lo de antes. Si contesta Brain (no sale en `registros/`), no es nuestro. |
 
 ## C. Recordatorios: reglas obligatorias
 
@@ -102,7 +102,7 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | R06 | **«salir»** | «Pon una alarma mañana a las 25» | Dice que la hora no es válida. | 2 |
 | R07 | **«salir»** | «Recuérdame regar ayer a las 9» | «El … ya ha pasado. Dime un día y una hora futuros.» | 3 |
 | R08 | seguir, **sin salir** | «Mañana» | Entiende el día y pregunta «¿A las 9 de la mañana o de la tarde?». | 3 |
-| R09 | **«salir»** | «Recuérdame dar de comer mañana a las 8 de la mañana con el tono 3» | Resumen con tono3. | 4 |
+| R09 | **«salir»** | «Recuérdame dar de comer mañana a las 8 de la mañana con el tono 3» | Resumen con tono3. (Si el «salir» de antes llega como «Subtítulos por la comunidad de Amara.org», contesta «No te he oído bien» y repite la pregunta: vuelve a decir «salir».) | 4 |
 | R10 | **«salir»** | «Recuérdame dar de comer mañana a las 8 de la mañana con el tono 7» | Resumen con tono1 (el 7 no existe). | 4 |
 | R11 | seguir, **sin salir** | «Te paso el plomo por whatsapp» | «No te he entendido» y repite el resumen. No crea. | 5 |
 | R12 | seguir, **sin salir** | «No» | No crea. Pregunta qué cambiar. | 5 |
@@ -118,16 +118,16 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | R17 | **«salir»** | «Recuérdame pagar el día 5 a las 10 de la mañana» | El próximo día 5. |
 | R18 | **«salir»** | «¿Qué recordatorios tengo?» | Tarjeta INFO con los pendientes (número, texto, día y hora). |
 | R19 | seguir, **sin salir** | «¿Qué tengo mañana?» → «¿Qué tengo el fin de semana?» → «¿Y la semana que viene?» | Solo los de esos días. |
-| R20 | **«salir»** | «Pon una alarma pasado mañana a las 8 de la mañana» → «Sí» 💾 → «Cancela el recordatorio N» (N = el número que te acaba de dar) → «Sí» 💾 | Pregunta «¿Cancelo el #N…?» y solo cancela tras el «sí». |
-| R21 | **«salir»** | «Cancela el de regar» → «No» | Lo busca por el texto (si hay varios, pregunta cuál) y con el «no» no cancela. |
+| R20 | **«salir»** | «Pon una alarma pasado mañana a las 8 de la mañana» → «Sí» 💾 → «Cancela el recordatorio N» → «Sí» 💾 | N es el número que sale en la tarjeta HECHO después del primer «Sí» (sin ese «Sí» no hay alarma ni número). Pregunta «¿Cancelo el #N…?» y solo cancela tras el segundo «sí». |
+| R21 | **«salir»** | «Cancela el de regar» → «No» (o «Ninguno») | Lo busca por el texto (si hay varios, pregunta cuál). Con «no» o «ninguno», «Vale, no cancelo nada». |
 | R22 | **«salir»** | «Pasa el de regar a las 10 de la mañana» → «Sí» 💾 | «¿Muevo "regar" de las 09:00 a las 10:00?». Crea el nuevo y cancela el viejo. |
 | R23 | **«salir»** | «Pasa el de las 10 a las 11 de la mañana» → «No» | Lo busca por la hora que tiene ahora (las 10, después de R22). |
-| R24 | **«salir»** | «Retrasa el de regar media hora» → «No» | Propone moverlo 30 minutos. |
-| R25 | **«salir»** | «Cambia el tono del de regar a tono 2» → «Sí» 💾 | «¿Cambio "regar" a tono2?». Misma hora, tono nuevo. |
+| R24 | **«salir»** | «Retrasa el de regar media hora» → (si pregunta cuál, el número) → «No» | Pregunta cuál si hay varios y propone moverlo 30 minutos. La voz suele escribir «Retraso»: también vale. |
+| R25 | **«salir»** | «Cambia el tono del de regar a tono 2» → (si pregunta cuál, el número) → «Sí» 💾 | «¿Cambio "regar" a tono2?». Misma hora, tono nuevo. También vale «el tono de regar». |
 | R26 | **«salir»** | «Cambia el texto del de regar por regar el huerto» → «No» | «¿Cambio "regar" por "regar el huerto"?». |
 | R27 | **«salir»** | «Recuérdame regar mañana a las 10 de la mañana» | Avisa «Ojo»: ya hay uno igual o a la misma hora (el de R22). |
 | R28 | **«salir»** | «Avísame cuando pasa el del gas mañana a las 10» | Lo toma como recordatorio nuevo (no como mover) y pregunta mañana o tarde. |
-| R29 | **«salir»** | «Quiero pedir 5000 kilos de pienso» | Cierra y pide repetirlo (va a PedidoPienso). |
+| R29 | seguir, **sin salir** (R28 dejó uno a medias) | «Quiero pedir 5000 kilos de pienso» → «Sí» | «Tienes un recordatorio a medias. ¿Lo dejo?». Con «sí», cierra y pide repetirlo (va a PedidoPienso). Si dices «salir» antes, Brain manda la frase a PedidoPienso directamente y no se prueba esto. |
 | R30 | nada | «Recuérdame regar mañana a las 5» → «Quiero pedir pienso» → «No hace falta» | Pregunta mañana o tarde; después «¿Lo dejo?»; después sigue con el recordatorio. |
 
 ## E. El reloj (pantalla y botones)

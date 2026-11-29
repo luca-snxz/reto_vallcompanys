@@ -30,6 +30,7 @@ from . import historial  # registro local de cada mensaje y copia en Telegram (P
 
 # Tarjetas del reloj ([INFO], [ELIGE], [CONFIRMA], [OK], [ERROR]): investigación UX.
 from . import tarjetas
+from . import ruido_voz  # frases que la transcripción se inventa con ruido; «gracias» suelto
 
 
 # ---------------------------------------------------------------------------
@@ -611,6 +612,19 @@ class PedidoPiensoAgent:
 
     def validateResponse(self):
         model_parms = self._normalizar_respuesta()
+        # Ruido que la transcripción convierte en «Subtítulos por la comunidad de Amara.org», o
+        # un «gracias» suelto (pruebas R09 y P15 del reloj): no cambia nada, se repite lo último.
+        ruido = ruido_voz.respuesta(self.userMessageText,
+                                     self.prevState if self.payload.get("previous_state") else None)
+        if ruido:
+            texto, voz, cerrar = ruido
+            if not cerrar:
+                self.chatGPTResponse["ModelParms"] = copy.deepcopy(self._prev_parms())
+            self.set_message(texto, voz)
+            self.accion = "ruido"
+            if cerrar:
+                self.end_conversation()
+            return
         # Pide lo del agente de Recordatorios: se cierra (o se pregunta «¿Lo dejo?»). Va antes
         # que todo, también antes del «sí» al resumen: «sí» a «¿Lo dejo?» nunca crea nada.
         if self._cambio_de_agente(model_parms, self._prev_parms()):
@@ -795,6 +809,42 @@ class PedidoPiensoAgent:
         model_parms["Estado"] = "PP_CREATE"
         model_parms["Validado"] = "Si"
         self.accion = "create"
+
+    @staticmethod
+    def _fecha_txt(fecha):
+        """«20261207» -> «lun 07/12». Con el día de la semana se ve que «para el sábado» ha
+        pasado al lunes (prueba P28 del reloj: «07/12» solo no lo dejaba claro)."""
+        try:
+            dia = datetime.strptime(fecha, "%Y%m%d")
+        except (TypeError, ValueError):
+            return fecha
+        return f"{('lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom')[dia.weekday()]} {dia:%d/%m}"
+
+    def _lineas_txt(self, pedido):
+        """«CC-31 5000 kg silo 1; CC-21 3000 kg silo 3» (lo que haya, aunque falten datos)."""
+        partes = []
+        for linea in pedido.get("Lineas") or []:
+            pienso = linea.get("Pienso") or "pienso sin decir"
+            repartos = []
+            for lp in linea.get("LineasPienso") or []:
+                kilos = _parse_kilos(lp.get("Kilos"))
+                silo = lp.get("Silo")
+                repartos.append(" ".join(x for x in (f"{kilos} kg" if kilos else "", f"silo {silo}" if silo else "") if x))
+            partes.append(f"{pienso} {', '.join(r for r in repartos if r)}".strip())
+        return "; ".join(partes)
+
+    @staticmethod
+    def _falta_txt(pendiente):
+        """La pregunta que estaba pendiente, dicha otra vez: «Falta el lote: 02 o 03.»"""
+        if not isinstance(pendiente, dict):
+            return ""
+        campo = {"LoteGranja": "el lote", "Granja": "la granja", "Pienso": "el pienso",
+                 "Silo": "el silo"}.get(pendiente.get("campo"), "un dato")
+        opciones = [str(c.get("valor")) for c in pendiente.get("candidatos") or []
+                    if isinstance(c, dict) and c.get("valor")]
+        if opciones:
+            return f"Falta {campo}: {', '.join(opciones[:-1]) + ' o ' if len(opciones) > 1 else ''}{opciones[-1]}."
+        return f"Falta {campo}."
 
     def _ids_creados(self):
         """Ids de los trozos de un pedido dividido que ya existen en Brain (opcional 2)."""
@@ -1227,7 +1277,7 @@ class PedidoPiensoAgent:
                 repartos.append(f"{kilos} kg silo {lp['Silo']}")
             partes.append(f"{linea['Pienso']}: {', '.join(repartos)}")
         fecha = pedido["FechaPedido"]
-        fecha_txt = f"{fecha[6:8]}/{fecha[4:6]}" if len(fecha) == 8 else fecha
+        fecha_txt = self._fecha_txt(fecha)
         nombre = self._nombre_granja(pedido["Granja"])
         trozos = self._trozos(pedido)
         if len(trozos) > 1:
@@ -1263,6 +1313,8 @@ class PedidoPiensoAgent:
 
     def processResponse(self):
         model_parms = self.chatGPTResponse["ModelParms"]
+        if self.accion == "ruido":  # ya contestado en validateResponse; nada que hacer en Brain
+            return
 
         if self.accion == "exit":
             previo = self._pedido_prev()
@@ -1464,6 +1516,11 @@ class PedidoPiensoAgent:
             # a mitad de un pedido de la 0001 dejaba el pedido en la 0009 (auditoría, bug 2).
             model_parms["Pedido"] = [previo]
             model_parms["Estado"] = "PP_CAPTURE"
+            # Ni la pregunta que estaba pendiente («¿Qué lote? 02 o 03»): tras «¿qué llevo?» se
+            # perdía y el «el 3» siguiente ya no elegía el lote (prueba P26 del reloj).
+            pendiente_prev = self._prev_parms().get("Pendiente")
+            if isinstance(pendiente_prev, dict) and "Pendiente" not in model_parms:
+                model_parms["Pendiente"] = copy.deepcopy(pendiente_prev)
         else:
             # Después de la consulta se sigue donde estaba: con pedido a medias, capturando.
             model_parms["Estado"] = "PP_CAPTURE" if pedido and self._tiene_datos(pedido) else "PP_WAITING_REQUEST"
@@ -1496,9 +1553,16 @@ class PedidoPiensoAgent:
                     texto, voz = self._resumen(validado)
                     self.set_message(texto, voz, tarjetas.CONFIRMA)
                 elif previo and previo.get("Granja"):
+                    # Prueba P26 del reloj: decía «aún sin completar. ¿Qué falta?» y le
+                    # preguntaba al granjero lo que tenía que decirle el reloj.
                     nombre = self._nombre_granja(previo["Granja"])
-                    self.set_message(f"Llevas un pedido para {nombre}, aún sin completar. ¿Qué falta?",
-                                     f"Llevas un pedido para {nombre}. Sigue.", tarjetas.INFO)
+                    lineas = self._lineas_txt(previo)
+                    falta = self._falta_txt(self._prev_parms().get("Pendiente"))
+                    texto = f"Llevas un pedido para {nombre}"
+                    texto += f": {lineas}." if lineas else ", sin piensos todavía."
+                    texto += f" {falta}" if falta else " Aún no está completo."
+                    self.set_message(texto, f"Llevas un pedido para {nombre}. {falta or 'Sigue.'}",
+                                     tarjetas.INFO)
                 else:
                     self.set_message("Aún no hay un pedido completo. ¿Para qué granja es?",
                                      "Aún no hay pedido. ¿Para qué granja?")

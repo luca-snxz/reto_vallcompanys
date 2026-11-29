@@ -2,6 +2,7 @@ import copy
 import re
 from datetime import datetime, timedelta
 
+from PedidoPienso import ruido_voz  # ruido que la transcripción convierte en frases; «gracias» suelto
 from PedidoPienso import tarjetas  # [INFO] [ELIGE] [CONFIRMA] [OK] [ERROR] (investigación UX)
 from Recordatorios import consultas, fechas
 from PedidoPienso import historial  # registro local de cada mensaje y copia en Telegram (PedidoPienso/historial.py)
@@ -103,7 +104,10 @@ RE_CAMBIO_TEXTO = re.compile(
 _VERBOS_MOVER = (
     r"pasa|pasalo|pasala|mueve|muevelo|muevela|cambia|cambialo|cambiala|"
     r"retrasa|retrasalo|retrasala|atrasa|atrasalo|atrasala|pospon|posponlo|posponla|"
-    r"aplaza|aplazalo|aplazala|adelanta|adelantalo|adelantala"
+    r"aplaza|aplazalo|aplazala|adelanta|adelantalo|adelantala|"
+    # Infinitivos y la 1.ª persona que escribe la voz («retraso el de regar media hora»,
+    # prueba R24 del reloj, 29/11).
+    r"retraso|atraso|adelanto|retrasar|atrasar|adelantar|aplazar|posponer|mover|cambiar"
 )
 RE_MOVER = re.compile(r"\b(?:" + _VERBOS_MOVER + r")\b")
 # «Avísame cuando pasa el del gas mañana a las 10» lleva «pasa» y «el del», pero pide CREAR
@@ -131,6 +135,12 @@ RE_MOVER_ID = re.compile(
     r"\b(?:" + _VERBOS_MOVER + r")\s+(?:el|la)\s+(?:numero\s+|recordatorio\s+)?#?(\d{1,4})\b"
 )
 
+# Respuesta a «¿Cuál cancelo?» / «¿Cuál muevo?» que no elige ninguno (prueba R21 del reloj,
+# 29/11: «Ninguno.» volvía a enseñar la lista).
+RE_NINGUNO = re.compile(
+    r"^(?:pues |no,? )?(?:ninguno|ninguna|ningun|ni uno|nada|no)"
+    r"(?: de (?:los|las) dos| de ellos| de ellas)?(?: por favor| gracias)?$"
+)
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
@@ -407,6 +417,22 @@ class ReminderAgent:
           cambiado y el usuario confirma.
         """
         respuesta = self.chatGPTResponse if isinstance(self.chatGPTResponse, dict) else {}
+        # Ruido que la transcripción convierte en «Subtítulos por la comunidad de Amara.org», o
+        # un «gracias» suelto (pruebas R09 y P15 del reloj): no cambia nada, se repite lo último.
+        ruido = ruido_voz.respuesta(self.userMessageText,
+                                     self.prevState if self.payload.get("previous_state") else None)
+        if ruido:
+            texto, voz, cerrar = ruido
+            parms = copy.deepcopy(self.prev_parms()) if not cerrar else {}
+            parms.setdefault("Estado", "REM_WAITING_REQUEST")
+            parms.setdefault("Validado", "No")
+            parms.setdefault("Reminder", self.build_default_reminder())
+            self.chatGPTResponse = {"ModelName": self.AGENT_NAME, "ModelParms": parms}
+            self.set_message(texto, voz)
+            self.ruido = True
+            if cerrar:
+                self.end_conversation()
+            return
         llm_parms = respuesta.get("ModelParms")
         llm_parms = llm_parms if isinstance(llm_parms, dict) else {}
         llm_estado = str(llm_parms.get("Estado") or "").strip().upper()
@@ -676,7 +702,11 @@ class ReminderAgent:
             return {}, texto
         resto = re.sub(r"\b(?:el |la )?(?:texto|nombre|mensaje|tono)\b", " ", resto)
         resto = re.sub(r"\s+", " ", resto).strip()
-        resto = re.sub(r"^(\w+) del?\b", r"\1 el", resto)  # «cambia del 12» -> «cambia el 12»
+        # «cambia del 12» -> «cambia el 12»; «cambia del de regar» -> «cambia el de regar»;
+        # «cambia de regar» (lo que queda de «cambia el tono de regar», prueba R25 del reloj)
+        # -> «cambia el de regar».
+        resto = re.sub(r"^(\w+) del? (?=\d|del?\b)", r"\1 el ", resto)
+        resto = re.sub(r"^(\w+) del? (?=[a-zñ])", r"\1 el de ", resto)
         return cambio, resto
 
     def trae_destino(self, texto):
@@ -725,6 +755,11 @@ class ReminderAgent:
             self.set_estado("REM_CAPTURE")
             return True
         if isinstance(pendiente, dict) and pendiente.get("elegir"):
+            if RE_NINGUNO.match(texto):
+                parms["Reminder"] = self.build_default_reminder()
+                self.set_estado("REM_WAITING_REQUEST")
+                self.set_message("Vale, no muevo ninguno.")
+                return True
             m = RE_SOLO_NUMERO.match(texto)
             if m:
                 parms["Reminder"] = self.build_default_reminder()
@@ -781,6 +816,12 @@ class ReminderAgent:
                 self.cancelar_confirmado = True
                 return True
             return False
+        if prev_estado == "REM_CANCEL" and RE_NINGUNO.match(texto):
+            parms["Reminder"] = self.prev_reminder()
+            a_medias = self.aviso_recordatorio_a_medias()
+            self.set_estado("REM_CAPTURE" if a_medias else "REM_WAITING_REQUEST")
+            self.set_message("Vale, no cancelo nada." + a_medias)
+            return True
         m = RE_SOLO_NUMERO.match(texto)
         if prev_estado == "REM_CANCEL" and m:
             parms["Reminder"] = self.prev_reminder()
@@ -973,6 +1014,8 @@ class ReminderAgent:
     # ------------------------------------------------------------------
 
     def processResponse(self):
+        if getattr(self, "ruido", False):  # ya contestado en validateResponse
+            return
         estado = self.chatGPTResponse["ModelParms"]["Estado"]
 
         if self.mover:

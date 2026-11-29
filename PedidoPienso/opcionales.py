@@ -181,6 +181,19 @@ def mensaje_granja(farm, programa):
     nombre = farm.get("Nombre", farm.get("Granja"))
     if info["etapa"] is None:
         return f"{nombre} (madres). Piensos: {', '.join(info['piensos'])}."
+    if info["pendiente"] == 0:
+        # Etapa ya cubierta (prueba P14 del reloj: «etapa 3, pienso CC-31, pendiente 0 kg» no
+        # decía qué se podía pedir). Lo que aún cabe hasta el máximo y si ya toca la siguiente.
+        rows = programa.get("rows", [])
+        fila = next(r for r in rows if int(r["Etapa"]) == info["etapa"])
+        real, prevista = _num(fila.get("Real")), _num(fila.get("Prevista"))
+        cabe = max(0, int(prevista * (1 + _num(fila.get("Desvio")) / 100) - real))
+        texto = f"{nombre}: la etapa {info['etapa']} ({info['pienso']}) ya está cubierta"
+        texto += f"; caben {cabe} kg más." if cabe else "."
+        siguiente = next((r for r in rows if int(r["Etapa"]) == info["etapa"] + 1), None)
+        if siguiente and real >= prevista * (1 - _num(fila.get("DesvioInf")) / 100):
+            texto += f" Ya puedes pedir {siguiente['Pienso']} (etapa {info['etapa'] + 1})."
+        return texto
     return (f"{nombre}: etapa {info['etapa']}, pienso {info['pienso']}, "
             f"pendiente {info['pendiente']} kg.")
 
