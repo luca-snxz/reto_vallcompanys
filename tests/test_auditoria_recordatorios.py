@@ -226,7 +226,9 @@ class AlarmasSinTextoTest(unittest.TestCase):
     """Otra alarma sin texto ese día, a otra hora: se avisa, pero no es «otro igual»."""
 
     def resumen(self, hora, brain):
-        return turno("pon una alarma el lunes", llm(fecha="30-11-2026", hora=hora), None, brain)
+        # La frase dice la hora: una hora que el usuario no dice no vale (F2-13).
+        return turno(f"pon una alarma el lunes a las {hora} de la mañana", llm(fecha="30-11-2026", hora=hora),
+                     None, brain)
 
     def test_otra_hora_no_es_igual(self):
         r, _ = self.resumen("08:00", FakeBrain(pendientes=[ALARMA]))  # ALARMA: 30/11 07:30

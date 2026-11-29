@@ -721,7 +721,9 @@ class TestDuplicadosYChoques(unittest.TestCase):
     (otro recordatorio a la misma hora). Solo avisa: crear sigue necesitando el «sí»."""
 
     def resumen(self, texto, fecha, hora, brain):
-        return turno("x", llm(texto=texto, fecha=fecha, hora=hora), None, brain)
+        # La frase dice la hora: una hora que el usuario no dice no vale (F2-13).
+        frase = f"a las {hora}" + (" de la mañana" if int(hora[:2]) < 12 else "")
+        return turno(frase, llm(texto=texto, fecha=fecha, hora=hora), None, brain)
 
     def test_sin_pendientes_no_avisa(self):
         r, _ = self.resumen("regar", "29-11-2026", "09:00", FakeBrain())
@@ -914,7 +916,8 @@ class TestTextoParaReloj(unittest.TestCase):
             self.assertNotIn("»", r[campo])
 
     def test_resumen_usa_comillas_rectas(self):
-        r, _ = turno("x", llm(texto="regar", fecha="20-08-2027", hora="17:00"))
+        r, _ = turno("recuérdame regar el 20 de agosto de 2027 a las 17:00",
+                     llm(texto="regar", fecha="20-08-2027", hora="17:00"))
         self.assertIn('"regar"', r["reply"])
         self.sin_comillas_latinas(r)
 
