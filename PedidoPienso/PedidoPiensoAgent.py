@@ -207,6 +207,8 @@ class _StubMatching:
     resolver_pienso = staticmethod(_stub_resolver_pienso)
     resolver_silo = staticmethod(_stub_resolver_silo)
     indice_ordinal = staticmethod(lambda texto, n: None)
+    resolver_lote = staticmethod(lambda texto, candidatos: _stub_resolver(
+        texto, [(c.get("valor"), "") for c in candidatos]))
 
 
 _matching = _matching_real or _StubMatching
@@ -1030,9 +1032,12 @@ class PedidoPiensoAgent:
             if indice is not None:
                 pedido["LoteGranja"] = validos[indice]
                 return
-        res = _stub_resolver(pedido["LoteGranja"] or self.userMessageText, [(v, "") for v in validos])
+        # F2-13: con matching.resolver_lote no cuentan los números del silo ni los kilos («El
+        # tercero, dos» daba el lote 02) y vale «el de junio», como lo pregunta la voz.
+        candidatos = [c for c in pendiente.get("candidatos") or [] if isinstance(c, dict)]
+        res = _matching.resolver_lote(pedido["LoteGranja"] or self.userMessageText, candidatos)
         if res["estado"] != "ok":
-            res = _stub_resolver(self.userMessageText, [(v, "") for v in validos])
+            res = _matching.resolver_lote(self.userMessageText, candidatos)
         if res["estado"] == "ok":
             pedido["LoteGranja"] = res["valor"]
 
@@ -1055,16 +1060,31 @@ class PedidoPiensoAgent:
         pendiente = self._pendiente_prev
         if not pendiente or pendiente.get("campo") != campo:
             return None
-        candidatos = [str(c.get("valor")) for c in pendiente.get("candidatos") or []
-                      if isinstance(c, dict) and c.get("valor") not in (None, "")]
-        if not candidatos:
-            return None
-        if texto in candidatos:
-            return texto
+        ofrecidos = [c for c in pendiente.get("candidatos") or []
+                     if isinstance(c, dict) and c.get("valor") not in (None, "")]
+        candidatos = [str(c.get("valor")) for c in ofrecidos]
         for frase in (texto, self.userMessageText):
-            indice = _matching.indice_ordinal(frase, len(candidatos))
+            indice = _matching.indice_ordinal(frase, len(candidatos)) if candidatos else None
             if indice is not None:
                 return candidatos[indice]
+        # F2-13: manda lo que contesta el usuario, no el texto del LLM, que a menudo es el del
+        # mensaje anterior. A «¿Qué granja: 0002?», «No, la nueve» seguía con la 0002 (el LLM
+        # copiaba «0002») y «Sí» volvía a preguntar lo mismo (el LLM dejaba «C22»).
+        dicho = self._matchear(tipo, self.userMessageText, opciones)
+        if dicho and dicho.get("estado") == "ok" and dicho.get("valor") not in (None, ""):
+            return str(dicho["valor"])
+        if not candidatos:
+            return None
+        if len(candidatos) == 1 and self._usuario_afirma():
+            return candidatos[0]
+        if len(candidatos) == 1 and self._usuario_niega():
+            nombre = ofrecidos[0].get("texto") or candidatos[0]
+            raise _PedidoNoListo(
+                f"Vale, no es {nombre}. ¿Qué {tipo} es?", f"Vale. ¿Qué {tipo} es?",
+                pendiente={"campo": campo, "candidatos": [], "rechazado": candidatos[0]},
+            )
+        if texto in candidatos:
+            return texto
         clave = {"granja": "Granja", "pienso": "Pienso", "silo": "Silo"}[tipo]
         entre = [o for o in opciones if str(o.get(clave, "")).strip() in candidatos]
         res = self._matchear(tipo, texto, entre) if entre else None
@@ -1090,6 +1110,12 @@ class PedidoPiensoAgent:
         res = self._matchear(tipo, texto, opciones)
         self._log("matching %s %r -> %s", tipo, texto, res)
         estado = (res or {}).get("estado")
+        pendiente = self._pendiente_prev or {}
+        rechazado = pendiente.get("rechazado") if pendiente.get("campo") == campo else None
+        if estado == "ok" and rechazado and str(res.get("valor")) == str(rechazado):
+            # Dijo que no a este y el LLM lo vuelve a traer (texto viejo): se sigue preguntando.
+            raise _PedidoNoListo(f"¿Qué {tipo} es? No es {rechazado}.", f"¿Qué {tipo} es?",
+                                 pendiente=dict(pendiente))
         if estado == "ok" and res.get("valor") not in (None, ""):
             return str(res["valor"])
         if estado == "varios":
@@ -1123,6 +1149,20 @@ class PedidoPiensoAgent:
         if previo and (previo.get("Granja") or previo.get("Lineas")):
             return
         palabras = set(_matching._tokens(self.userMessageText))
+        # F2-13: si la frase entera duda entre varias granjas («granja 3 y 4», «la 9 o la 8»,
+        # «Los Olivos, la 2»), que el LLM haya recortado una no lo resuelve: se pregunta.
+        try:
+            dicha = _matching.resolver_granja(self.userMessageText, self._farms())
+        except Exception:
+            dicha = {}
+        opciones = [c for c in dicha.get("candidatos") or [] if isinstance(c, dict)]
+        if dicha.get("estado") == "varios" and len(opciones) > 1                 and codigo in {str(c.get("valor")) for c in opciones}:
+            self._log("granja %s del LLM, pero la frase %r duda: se pregunta", codigo, self.userMessageText)
+            raise _PedidoNoListo(
+                f"¿Qué granja: {' o '.join(c.get('texto') or c.get('valor') for c in opciones[:3])}?",
+                "¿Qué granja? Hay varias opciones.",
+                pendiente={"campo": "Granja", "candidatos": opciones},
+            )
         if palabras & {"granja", "granjas", "granges"}:
             return
         # Solo si ese número está suelto en la frase (no «silo 1», «5000 kilos» ni «CC-21»).
