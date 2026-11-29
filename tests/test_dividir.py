@@ -190,12 +190,14 @@ class AgenteDividirTest(unittest.TestCase):
         # PedidoValidado sigue siendo el pedido entero.
         self.assertEqual(kilos(r["agent_state"]["ModelParms"]["PedidoValidado"]), 30000)
 
-    def test_confirmar_crea_los_dos_y_cierra(self):
+    def test_confirmar_crea_los_dos_y_sigue(self):
         brain = FakeBrain(granja("0001"))
         r = self.confirmar(brain, self.resumen(brain))
         self.assertEqual([sum(l["kilos"] for l in c["lines"]) for c in brain.creados], [15000, 15000])
         self.assertIn("Creados 2 pedidos: 31 y 32", r["reply"])
-        self.assertTrue(r["delete_conversation"])
+        # Sigue abierta tras crear (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertFalse(r["delete_conversation"])
+        self.assertIn("¿Algo más?", r["reply"])
 
     def test_fallo_del_segundo_no_repite_el_primero_al_reintentar(self):
         brain = FakeBrain(granja("0001"), fallos={2})
@@ -210,7 +212,9 @@ class AgenteDividirTest(unittest.TestCase):
         self.assertEqual(brain.llamadas, 3)  # 1 ok, 2 falla, 3 = reintento del segundo
         self.assertEqual([c["pedido_id"] for c in brain.creados], [31, 32])
         self.assertIn("Creados 2 pedidos: 31 y 32", r2["reply"])
-        self.assertTrue(r2["delete_conversation"])
+        # Sigue abierta tras crear (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertFalse(r2["delete_conversation"])
+        self.assertIn("¿Algo más?", r2["reply"])
 
     def test_fallo_del_primero_no_anuncia_nada_creado(self):
         brain = FakeBrain(granja("0001"), fallos={1})

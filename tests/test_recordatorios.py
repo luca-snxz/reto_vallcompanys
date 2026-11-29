@@ -148,12 +148,14 @@ class TestAgente(unittest.TestCase):
 
         r2, brain = turno("sí", llm("REM_CREATE", "Reunión", "20-08-2027", "15:00"),
                           r1["agent_state"])
-        self.assertEqual(estado(r2), "REM_CREATE")
         self.assertEqual(brain.creados, [{"text": "Reunión",
                                           "scheduled_at": "2027-08-20 15:00", "tone": "tono1"}])
-        self.assertEqual(r2["agent_state"]["ModelParms"]["Reminder"]["ReminderId"], "42")
-        self.assertTrue(r2["delete_conversation"])
+        # Sigue abierta tras crear, con el estado vacío (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertEqual(estado(r2), "REM_WAITING_REQUEST")
+        self.assertEqual(r2["agent_state"]["ModelParms"]["UltimoCreado"]["ReminderId"], "42")
+        self.assertFalse(r2["delete_conversation"])
         self.assertIn("creado", r2["reply"])
+        self.assertIn("¿Algo más?", r2["reply"])
 
     def test_alarma_sin_texto(self):
         r1, _ = turno("avísame el 20-08-2027 a las 10 de la mañana", llm(fecha="20-08-2027", hora="10:00"))
@@ -1309,7 +1311,8 @@ class TestMover(unittest.TestCase):
         self.assertEqual(brain.orden, ["crear", "cancelar 12"])  # el orden importa
         self.assertEqual(brain.creados, [{"text": "regar", "scheduled_at": "2026-11-29 10:00", "tone": "tono1"}])
         self.assertTrue(r2["reply"].startswith('[OK] Movido: "regar"'), r2["reply"])
-        self.assertTrue(r2["delete_conversation"])
+        self.assertFalse(r2["delete_conversation"])  # sigue abierta (no-cerrar-tras-crear)
+        self.assertIn("¿Algo más?", r2["reply"])
 
     def test_si_falla_al_crear_no_cancela_el_viejo(self):
         brain = BrainConOrden(pendientes=[REGAR], falla=True)

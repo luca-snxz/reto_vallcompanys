@@ -57,7 +57,7 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | Nº | Antes | Di esto | Tiene que pasar | Regla |
 |---|---|---|---|---|
 | P01 | **«salir»** | «Quiero 5000 kilos de CC-21 en el silo 1 de la granja 1» | Tarjeta CONFIRMA con granja, lote, entrega, CC-21 5000 kg silo 1, total. Pregunta «¿Confirmo?». | 9 |
-| P02 | seguir, **sin salir** | «Sí» 💾 | Tarjeta HECHO con el número de pedido. La conversación se cierra. | 9 |
+| P02 | seguir, **sin salir** | «Sí» 💾 | Tarjeta HECHO con el número de pedido y «¿Algo más? Di salir para terminar.». La conversación **no** se cierra: otro «Sí» ya no crea nada (el pedido queda vacío). | 9 |
 | P03 | nada | «Pedido para la granja 7, 5000 kilos de CC-21 en el silo 1» | Dice que La Dehesilla no está vigente. No crea nada y sigue preguntando. | 3 |
 | P04 | **«salir»** | «5000 kilos de CC-31 para la granja 2 en el silo 1» | Pregunta qué lote: 02 (entró 12/09/2025) o 03. No elige por ti. | 4 |
 | P05 | seguir, **sin salir** | «El 3» | Resumen con lote 03. | 4 |
@@ -103,7 +103,7 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | Nº | Antes | Di esto | Tiene que pasar | Regla |
 |---|---|---|---|---|
 | R01 | **«salir»** | «Recuérdame regar mañana a las 9 de la mañana» | Tarjeta CONFIRMA: "regar", día y 09:00, tono1. «¿Lo creo?». | 1, 5 |
-| R02 | seguir, **sin salir** | «Sí» 💾 | Tarjeta HECHO con el número. Cierra. | 5 |
+| R02 | seguir, **sin salir** | «Sí» 💾 | Tarjeta HECHO con el número y «¿Algo más? Di salir para terminar.». **No** cierra: otro «Sí» ya no crea nada. | 5 |
 | R03 | nada | «Pon una alarma dentro de 2 minutos» → «Sí» 💾 | A los 2 minutos **suena en el reloj** y se ve el aviso. PWR la para (es también W07). | 1 |
 | R04 | nada | «Avísame el 20 de agosto de 2027 a las 10 de la mañana» | Resumen sin texto (alarma). | 1 |
 | R05 | **«salir»** | «Recuérdame regar el 31 de febrero a las 9» | Dice que esa fecha no existe. No crea. | 2 |
