@@ -1,10 +1,11 @@
-# 2026-11-29: el PC de Eric pasa a ser el principal, y ruido de la voz en los dos agentes
+# 2026-11-29: el PC de Samuel pasa a ser el principal, y ruido de la voz en los dos agentes
 
 ## PC principal
 
 Hasta hoy solo Luca ejecutaba `python app.py` con ngrok (un solo reloj: Brain manda los
 mensajes a la última URL registrada). A Luca se le ha acabado el uso de Claude, así que **desde
-el 29/11 el servidor corre en el PC de Eric** y su Claude sigue el trabajo. La regla no cambia:
+el 29/11 el servidor corre en el PC de Samuel** y su Claude sigue el trabajo. Es el suyo porque ya tiene
+Arduino instalado (para cargar el firmware en el reloj). La regla no cambia:
 **un solo PC a la vez**. Antes de arrancar en el nuevo, el anterior para su servidor. Pasos en
 la ficha F2-08 de `docs/tareas/FASE2.md`.
 
