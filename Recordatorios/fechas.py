@@ -111,14 +111,19 @@ def normalizar_tono(valor):
 NUMEROS = {
     "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
     "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+    # Catalán («a les nou»): antes el código no veía la hora y aceptaba las 09:00 del LLM sin
+    # preguntar mañana o tarde, cuando «a las 9» sí se pregunta (auditoría F2-13).
+    "dues": 2, "quatre": 4, "cinc": 5, "sis": 6, "set": 7, "vuit": 8, "nou": 9, "deu": 10,
+    "onze": 11, "dotze": 12,
 }
 _NUM = r"(\d{1,2}|" + "|".join(NUMEROS) + r")"
 RE_HORAS_DICHAS = (
-    # «a las 2», «para las 8», «sobre las dos», «a eso de las 9», «a la una»
-    re.compile(r"\b(?:a|para|sobre|hacia|de)\s+las?\s+" + _NUM + r"\b"),
+    # «a las 2», «para las 8», «sobre las dos», «a eso de las 9», «a la una», «a les nou»
+    re.compile(r"\b(?:a|para|sobre|hacia|de)\s+(?:las?|les)\s+" + _NUM + r"\b"),
     # «mañana, las 9», «las 8 y media», «las 2 de la tarde» (sin preposición; para no
     # confundir con «riega las 2 parcelas», detrás tiene que venir fin, y/menos, :MM o franja)
-    re.compile(r"\blas?\s+" + _NUM + r"(?=\s*(?:$|:|y |menos |en punto|de la |por la ))"),
+    re.compile(r"\b(?:las?|les)\s+" + _NUM
+               + r"(?=\s*(?:$|:|y |i |menos |menys |en punto|en punt|de la |por la |del ))"),
     # «mañana 9:00», «9h30»
     re.compile(r"\b(\d{1,2})[:h]\d{2}\b"),
 )
@@ -128,13 +133,15 @@ RE_CORRECCION = re.compile(r"\b(?:mejor|sino|cambia|cambialo|en vez|en lugar|no)
 # Franja dicha junto a la hora (estricta: «mañana» suelto es «el día siguiente»).
 RE_PM_ESTRICTA = re.compile(
     r"\b(?:de la|por la|esta) (?:tarde|noche)\b|\bmediodia\b|\bp ?m\b"
+    r"|\b(?:de la|per la|aquesta) (?:tarda|nit)\b|\bdel vespre\b|\bmigdia\b"  # catalán
 )
 RE_AM_ESTRICTA = re.compile(
     r"\b(?:de la|por la) (?:manana|madrugada)\b|\besta manana\b|\bmadrugada\b|\ba ?m\b"
+    r"|\b(?:del|aquest) mati\b|\bmatinada\b"  # catalán
 )
 # Respuesta a «¿de la mañana o de la tarde?» (aquí «mañana» sí es la franja).
-RE_PM_RESPUESTA = re.compile(r"\b(?:tarde|noche|mediodia|p ?m)\b")
-RE_AM_RESPUESTA = re.compile(r"\b(?:manana|madrugada|temprano|a ?m)\b")
+RE_PM_RESPUESTA = re.compile(r"\b(?:tarde|noche|mediodia|p ?m|tarda|nit|vespre|migdia)\b")
+RE_AM_RESPUESTA = re.compile(r"\b(?:manana|madrugada|temprano|a ?m|mati|matinada)\b")
 # Mensaje que SOLO responde a la franja (no trae ninguna fecha nueva).
 RE_SOLO_FRANJA = re.compile(
     r"^(?:(?:pues|es|son|seria|sera) )?(?:a las? \S+ )?(?:de |por |del |al |a )?(?:la )?"
@@ -144,12 +151,14 @@ RE_SOLO_FRANJA = re.compile(
 # Las 12: ¿mediodía o medianoche? («las 12 de la mañana» y «de la tarde» son el mediodía).
 # «De la noche» = medianoche al final de ese día (como «el viernes a las 12 de la noche» =
 # sábado 00:00); «de la madrugada» = las 00:00 de ese mismo día.
-RE_12_NOCHE_ESTRICTA = re.compile(r"\bmedianoche\b|\b(?:de la|por la|esta) noche\b|\bde noche\b")
+RE_12_NOCHE_ESTRICTA = re.compile(
+    r"\bmedianoche\b|\b(?:de la|por la|esta) noche\b|\bde noche\b|\bmitjanit\b|\bde la nit\b")
 RE_12_MADRUGADA_ESTRICTA = re.compile(r"\bmadrugada\b")
-RE_12_MEDIODIA_ESTRICTA = re.compile(r"\bmediodia\b|\b(?:de la|por la|esta) (?:manana|tarde)\b|\bp ?m\b")
-RE_12_NOCHE_RESPUESTA = re.compile(r"\b(?:noche|medianoche)\b")
+RE_12_MEDIODIA_ESTRICTA = re.compile(
+    r"\bmediodia\b|\b(?:de la|por la|esta) (?:manana|tarde)\b|\bp ?m\b|\bmigdia\b|\bdel mati\b|\bde la tarda\b")
+RE_12_NOCHE_RESPUESTA = re.compile(r"\b(?:noche|medianoche|nit|mitjanit)\b")
 RE_12_MADRUGADA_RESPUESTA = RE_12_MADRUGADA_ESTRICTA
-RE_12_MEDIODIA_RESPUESTA = re.compile(r"\b(?:mediodia|dia|manana|tarde|p ?m)\b")
+RE_12_MEDIODIA_RESPUESTA = re.compile(r"\b(?:mediodia|dia|manana|tarde|p ?m|migdia|mati|tarda)\b")
 # Hora que da cada franja de las 12 ('24:MM' lo pasa validateReminder al día siguiente).
 HORAS_12 = {"mediodia": 12, "noche": 24, "madrugada": 0}
 
@@ -259,7 +268,7 @@ def franja_para(base, texto, estricta=True):
     # «las 2 de la noche» son las 02:00 (de madrugada), no las 14:00; «las 10 de la noche»
     # sí son las 22:00.
     if (valor == "pm" and t is not None and 1 <= t.hour <= 5
-            and re.search(r"\bnoche\b", texto) and not re.search(r"\b(?:tarde|mediodia)\b", texto)):
+            and re.search(r"\b(?:noche|nit)\b", texto) and not re.search(r"\b(?:tarde|mediodia|tarda)\b", texto)):
         return "am"
     return valor
 
@@ -423,25 +432,49 @@ _CANTIDADES = {
     "veinte": 20, "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cuarenta y cinco": 45,
     "cincuenta": 50, "sesenta": 60, "noventa": 90,
 }
-_CANT = r"(\d{1,3}|" + "|".join(sorted(_CANTIDADES, key=len, reverse=True)) + r")"
-_INICIO = r"\b(?:en|dentro de)\s+"
-# Una duración: «media hora», «un cuarto de hora», «2 horas y media», «10 minutos».
+# Compuestas («treinta y cinco», «veintidós») y catalán («deu minuts», «vint-i-cinc»): antes
+# «en treinta y cinco minutos» no lo calculaba el código y valía lo que sumara el LLM (F2-13).
+_UNIDADES_ES = {"uno": 1, "una": 1, "un": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+                "seis": 6, "siete": 7, "ocho": 8, "nueve": 9}
+_UNIDADES_CA = {"u": 1, "un": 1, "una": 1, "dos": 2, "dues": 2, "tres": 3, "quatre": 4, "cinc": 5,
+                "sis": 6, "set": 7, "vuit": 8, "nou": 9}
+_CANTIDADES.update({
+    "trece": 13, "catorce": 14, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18,
+    "diecinueve": 19, "veintiun": 21, "veintiuno": 21, "veintiuna": 21, "veintidos": 22,
+    "veintitres": 23, "veinticuatro": 24, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28,
+    "veintinueve": 29,
+    "deu": 10, "onze": 11, "dotze": 12, "tretze": 13, "catorze": 14, "quinze": 15, "setze": 16,
+    "disset": 17, "divuit": 18, "dinou": 19, "vint": 20, "trenta": 30, "quaranta": 40,
+    "cinquanta": 50, "seixanta": 60,
+})
+_CANTIDADES.update({k: v for k, v in _UNIDADES_CA.items() if k != "u"})
+for _decena, _valor in (("treinta", 30), ("cuarenta", 40), ("cincuenta", 50)):
+    _CANTIDADES.update({f"{_decena} y {u}": _valor + n for u, n in _UNIDADES_ES.items()})
+_CANTIDADES.update({f"vint i {u}": 20 + n for u, n in _UNIDADES_CA.items()})
+for _decena, _valor in (("trenta", 30), ("quaranta", 40), ("cinquanta", 50)):
+    _CANTIDADES.update({f"{_decena} {u}": _valor + n for u, n in _UNIDADES_CA.items()})
+_CANT =r"(\d{1,3}|" + "|".join(sorted(_CANTIDADES, key=len, reverse=True)) + r")"
+# «de aquí un minuto», «de aquí a 10 minutos» (y el catalán «d'aquí a»): así lo dijo Samuel en el
+# reloj el 29/11 y solo lo entendía el LLM, que no siempre lo calcula igual.
+_INICIO = r"\b(?:en|dentro de|de aqui(?: a)?|d aqui(?: a)?|dintre de)\s+"
+# Una duración: «media hora», «un cuarto de hora», «2 horas y media», «10 minutos» (y en
+# catalán: «mitja hora», «un quart d'hora», «deu minuts», «dues hores i mitja»).
 _DURACION = (
     r"(?:"
-    r"(?P<media_hora>media hora)"
-    r"|(?P<cuarto>un cuarto de hora)"
-    r"|(?P<tres_cuartos>tres cuartos de hora)"
-    r"|(?P<horas>" + _CANT[1:-1] + r")\s+horas?"
-    r"(?:\s+y\s+(?P<fraccion>media|cuarto|tres cuartos))?"
-    r"(?:\s+y\s+(?P<min_extra>" + _CANT[1:-1] + r")\s+minutos?)?"
-    r"|(?P<minutos>" + _CANT[1:-1] + r")\s+minutos?"
+    r"(?P<media_hora>media hora|mitja hora)"
+    r"|(?P<cuarto>un cuarto de hora|un quart d hora)"
+    r"|(?P<tres_cuartos>tres cuartos de hora|tres quarts d hora)"
+    r"|(?P<horas>" + _CANT[1:-1] + r")\s+(?:horas?|hores)"
+    r"(?:\s+(?:y|i)\s+(?P<fraccion>media|cuarto|tres cuartos|mitja|quart|tres quarts))?"
+    r"(?:\s+(?:y|i)\s+(?P<min_extra>" + _CANT[1:-1] + r")\s+(?:minutos?|minuts?))?"
+    r"|(?P<minutos>" + _CANT[1:-1] + r")\s+(?:minutos?|minuts?)"
     r")\b"
 )
 RE_RELATIVO = re.compile(_INICIO + _DURACION)        # «en media hora»: desde ahora
 RE_DURACION = re.compile(r"\b" + _DURACION)          # «retrasa media hora»: la duración sola
 # «y media», «y cuarto», «y tres cuartos» detrás de las horas («en una hora y cuarto» = 75;
 # antes daba 60 porque solo se miraba «y media»: auditoría).
-_FRACCIONES = {"media": 30, "cuarto": 15, "tres cuartos": 45}
+_FRACCIONES = {"media": 30, "cuarto": 15, "tres cuartos": 45, "mitja": 30, "quart": 15, "tres quarts": 45}
 
 
 def _cantidad(texto):
@@ -491,6 +524,166 @@ def _minutos_de(m):
             total += _cantidad(m.group("min_extra"))
         return total
     return _cantidad(m.group("minutos"))
+
+
+# ----------------------------------------------------------------------
+# Lo que el código lee sin el LLM (auditoría F2-13): un mismo mensaje tiene que dar el mismo
+# recordatorio rellene el LLM lo que rellene.
+# ----------------------------------------------------------------------
+
+# Minutos detrás de la hora: «a las 9 y cuarto», «a las 9 menos diez», «a las 9:30», «i mitja».
+# «un/una» no cuentan como minutos («a las 5 y un poco»).
+_MIN_FRACCION = {"media": 30, "cuarto": 15, "tres cuartos": 45, "mitja": 30, "quart": 15, "tres quarts": 45}
+_MIN_PALABRA = (r"(?:tres cuartos|tres quarts|media|mitja|cuarto|quart|\d{1,2}|"
+                + "|".join(sorted((k for k in _CANTIDADES if k not in ("un", "una")), key=len, reverse=True))
+                + r")")
+RE_TRAS_HORA = re.compile(
+    r"^\s*(?:[:h]\s*(?P<mm>\d{2})\b"
+    r"|(?:y|i)\s+(?P<mas>" + _MIN_PALABRA + r")(?:\s+(?:minutos?|minuts?))?\b"
+    r"|(?:menos|menys)\s+(?P<menos>" + _MIN_PALABRA + r")(?:\s+(?:minutos?|minuts?))?\b"
+    r"|(?P<punto>en punto|en punt)\b"
+    r"|(?P<raro>(?:y|i|menos|menys)\b|\d))"
+)
+
+
+def _horas_con_posicion(texto):
+    """[(inicio, fin, hora)] de las horas dichas, en orden (mismos patrones que horas_dichas)."""
+    encontradas = {}
+    for patron in RE_HORAS_DICHAS:
+        for m in patron.finditer(texto):
+            valor = m.group(1)
+            encontradas.setdefault(m.start(1), (m.end(1), NUMEROS[valor] if valor in NUMEROS else int(valor)))
+    return [(inicio, fin, hora) for inicio, (fin, hora) in sorted(encontradas.items())]
+
+
+def minutos_de_la_hora(texto, hora, desde=0):
+    """Minutos que dice el usuario detrás de la hora `hora` (la primera a partir de `desde`).
+
+    15 en «a las 9 y cuarto», -15 en «a las 9 menos cuarto», 30 en «a las 9:30», 0 si no dice
+    nada detrás («a las 9», «a las 9 en punto»). None si detrás hay algo que no se entiende
+    («a las 9 y pico»): entonces se usan los minutos del LLM, como antes.
+    """
+    for inicio, fin, valor in _horas_con_posicion(texto):
+        if inicio >= desde and valor == hora:
+            break
+    else:
+        return None
+    m = RE_TRAS_HORA.match(texto[fin:])
+    if not m:
+        return 0
+    if m.group("mm"):
+        minutos = int(m.group("mm"))
+        return minutos if minutos <= 59 else None
+    palabra = m.group("mas") or m.group("menos")
+    if palabra:
+        minutos = _MIN_FRACCION.get(palabra) or _cantidad(palabra)
+        if minutos > 59:
+            return None
+        return minutos if m.group("mas") else -minutos
+    return 0 if m.group("punto") else None
+
+
+# «a mediodía», «al mediodía», «a medianoche» (sin número): la hora la pone el código. Con
+# preposición delante, para que «lo del mediodía» (parte del aviso) no sea una hora.
+RE_HORA_SIN_NUMERO = re.compile(
+    r"\b(?:a|al|para|sobre|hacia|cap a)\s+(?:la\s+|el\s+)?(mediodia|medianoche|migdia|mitjanit)\b")
+
+
+def hora_sin_numero(texto):
+    """'12:00' para «a mediodía», '24:00' (fin del día) para «a medianoche», o None."""
+    m = RE_HORA_SIN_NUMERO.search(texto)
+    if not m:
+        return None
+    return "12:00" if m.group(1) in ("mediodia", "migdia") else "24:00"
+
+
+RE_PALABRA_DE_HORA = re.compile(
+    r"\b(?:hora|horas|hores|minutos?|minuts?|mediodia|medianoche|migdia|mitjanit|en punto|en punt)\b")
+# «nueve de la noche», «cinco y media» (sin «a las»). «una» no: «pon una alarma por la tarde».
+RE_NUMERO_CON_FRANJA = re.compile(
+    r"\b(?:" + "|".join(k for k in NUMEROS if k not in ("una", "uno")) + r")"
+    r"\s+(?:de la|del|por la|y media|y cuarto|menos cuarto|en punto)\b")
+
+
+def menciona_hora(texto):
+    """True si el mensaje dice algo de la hora (un número, «a las nueve», «a mediodía», «en
+    media hora»…). Si no dice nada («recuérdame regar mañana», «avísame en un rato»), una
+    hora que traiga el LLM es inventada."""
+    return bool(
+        re.search(r"\d", texto)
+        or horas_dichas(texto)
+        or hora_suelta(texto) is not None
+        or minutos_relativos(texto) is not None
+        or RE_PALABRA_DE_HORA.search(texto)
+        or RE_NUMERO_CON_FRANJA.search(texto)
+    )
+
+
+_DIAS_CA = ("dilluns", "dimarts", "dimecres", "dijous", "divendres", "dissabte", "diumenge")
+RE_DIA_NOMBRADO = re.compile(
+    r"\b(?P<rel>pasado manana|dema passat|passat dema|manana|dema|hoy|avui)\b"
+    r"|\b(?P<sem>" + "|".join(("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+                              + _DIAS_CA) + r")\b"
+    r"|\b(?P<dia>\d{1,2}|primero) de (?P<mes>" + "|".join(MESES_NUM) + r")\b"
+    r"(?:\s+(?:de|del)\s+(?P<anio>\d{4}|dos mil\b))?"
+)
+_DIAS_REL = {"hoy": 0, "avui": 0, "manana": 1, "dema": 1, "pasado manana": 2, "dema passat": 2, "passat dema": 2}
+RE_FRANJA_CA = re.compile(r"\b(?:del|aquest) mati\b|\bde la (?:tarda|nit|matinada)\b|\bdel vespre\b")
+
+
+def dia_nombrado(texto, hoy):
+    """El día que nombra el usuario al crear, o None.
+
+    - ('fecha', 'DD-MM-YYYY'): «hoy», «esta tarde», «mañana», «pasado mañana», «el 1 de enero»
+      (sin año: este año o, si ya ha pasado, el siguiente; puede no existir: «el 31 de abril»).
+    - ('semana', 0..6): «el lunes», «el viernes que viene» (el día exacto lo comprueba quien llama).
+    - None si no nombra ninguno o nombra varios del mismo tipo («para mañana, no para pasado
+      mañana»): entonces manda el LLM, que ve la corrección. «Mañana lunes» o «el lunes 7 de
+      diciembre»: manda la fecha.
+    """
+    t = RE_ESTA_FRANJA.sub(" hoy ", texto or "")
+    t = RE_FRANJA_CA.sub(" ", RE_FRANJA_FRASE.sub(" ", t))   # «de la mañana» no es un día
+    concretas, semanas = set(), set()
+    for m in RE_DIA_NOMBRADO.finditer(t):
+        if m.group("rel"):
+            concretas.add((hoy + timedelta(days=_DIAS_REL[m.group("rel")])).strftime(FORMATO_FECHA))
+        elif m.group("sem"):
+            nombre = m.group("sem")
+            semanas.add(DIAS_SEMANA.index(nombre) if nombre in DIAS_SEMANA else _DIAS_CA.index(nombre))
+        else:
+            if m.group("anio") and not m.group("anio").isdigit():
+                return None  # «de dos mil veintiocho»: el año en palabras lo entiende el LLM
+            dia = 1 if m.group("dia") == "primero" else int(m.group("dia"))
+            mes = MESES_NUM[m.group("mes")]
+            if m.group("anio"):
+                anio = int(m.group("anio"))
+            else:
+                anio = hoy.year
+                fecha = _crear_fecha(anio, mes, dia)
+                if fecha is None or fecha < hoy:
+                    anio += 1
+            concretas.add(f"{dia:02d}-{mes:02d}-{anio}")
+    if len(concretas) > 1 or len(semanas) > 1:
+        return None
+    if concretas:
+        return "fecha", concretas.pop()
+    if semanas:
+        return "semana", semanas.pop()
+    return None
+
+
+# «dar de comer a las 2 vacas a las 5»: «a las 2 vacas» cuenta vacas, no es una hora. Solo se
+# quita si queda otra hora (con una sola, más vale preguntar).
+RE_CANTIDAD_NO_HORA = re.compile(
+    r"\b(?:a|de|para)\s+las?\s+" + _NUM + r"\s+(?!horas?\b|minutos?\b|menos\b|noches?\b|tardes?\b)[a-zñ]+s\b")
+
+
+def quitar_cantidades(texto):
+    """El texto sin «a las 2 vacas» si, quitándolo, sigue habiendo una hora."""
+    if len(horas_dichas(texto)) < 2:
+        return texto
+    limpio = re.sub(r"\s+", " ", RE_CANTIDAD_NO_HORA.sub(" ", texto)).strip()
+    return limpio if horas_dichas(limpio) else texto
 
 
 # ----------------------------------------------------------------------
@@ -647,6 +840,16 @@ def sumar_minutos(ahora, minutos):
     if instante <= ahora:
         instante += timedelta(minutes=1)
     return instante
+
+
+def hora_inexistente(instante):
+    """True si `instante` (hora de España, Europe/Madrid) no existe: el último domingo de marzo
+    los relojes pasan de las 2:00 a las 3:00 (regla de la UE). Sin tzdata: se calcula el día."""
+    if instante.month != 3 or instante.hour != 2:
+        return False
+    ultimo = date(instante.year, 3, 31)
+    domingo = ultimo - timedelta(days=(ultimo.weekday() + 1) % 7)
+    return instante.date() == domingo
 
 
 def combinar(fecha, hora):

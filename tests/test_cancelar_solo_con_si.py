@@ -51,8 +51,14 @@ class CancelarSoloConSiTest(unittest.TestCase):
         brain = tr.FakeBrain(pendientes=[tr.REGAR, tr.ALARMA])
         r = self.pregunta(brain)
         r, _ = tr.turno("¿a qué hora era ese?", respuesta_cancelar(), r["agent_state"], brain)
-        self.assertIn("¿Cancelo el #12", r["reply"])  # misma pregunta, nada tocado
+        # Nada tocado y vuelve a preguntar: la misma pregunta o la lista («¿Cuál cancelo?»).
         self.assertEqual(brain.cancelados, [])
+        self.assertNotIn("Cancelado", r["reply"])
+        self.assertTrue("¿Cancelo el #12" in r["reply"] or "¿Cuál cancelo?" in r["reply"], r["reply"])
+        if "¿Cancelo el #12" not in r["reply"]:
+            r, _ = tr.turno("cancela el 12", respuesta_cancelar(), r["agent_state"], brain)
+            self.assertIn("¿Cancelo el #12", r["reply"])
+            self.assertEqual(brain.cancelados, [])
         r, _ = tr.turno("sí", respuesta_cancelar(), r["agent_state"], brain)
         self.assertEqual(brain.cancelados, ["12"])
         self.assertIn("Cancelado", r["reply"])

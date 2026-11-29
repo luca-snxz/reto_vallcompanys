@@ -218,6 +218,34 @@ def id_en_texto(texto_normalizado):
     return m.group(1) if m else None
 
 
+# Números de recordatorio en la respuesta a «¿Cancelo el #12?» (F2-03): «el 13», «la 13»,
+# «número 13», «el recordatorio 13», «la alarma 13». No cuentan las horas («el de las 9», «a la
+# 1», «de la 1») ni los días («el 29 de noviembre», «el del 29»).
+RE_NUMERO_DICHO = re.compile(
+    r"(?:\b(?:numero|num|recordatorio|alarma|aviso|id)\s+(?:numero\s+)?"
+    r"|(?<!\bde )(?<!\ba )(?<!para )(?<!sobre )(?<!hasta )\b(?:el|la)\s+(?:numero\s+)?)"
+    r"(\d{1,4})\b"
+    r"(?!\s*(?::|h\b|horas?\b|de (?:" + "|".join(MESES) + r")\b))"
+)
+# Un número dicho en palabras («cancela el trece»): este código no lo traduce, pero indica que
+# el usuario sí ha dicho un número (y entonces vale el que haya entendido el LLM).
+RE_NUMERO_EN_PALABRAS = re.compile(
+    r"\b(?:uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|"
+    r"quince|dieci\w+|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|"
+    r"noventa|cien|ciento|\w+cientos|\w+cientas)\b"
+)
+
+
+def numeros_dichos(texto_normalizado):
+    """Números de recordatorio dichos con cifras, en orden («vale, cancela el 13» -> ['13'])."""
+    return [str(int(m.group(1))) for m in RE_NUMERO_DICHO.finditer(texto_normalizado)]
+
+
+def dice_numero_en_palabras(texto_normalizado):
+    """True si dice un número en palabras que no es una hora («el trece»; no «a las nueve»)."""
+    return bool(RE_NUMERO_EN_PALABRAS.search(fechas.quitar_horas(texto_normalizado)))
+
+
 def palabras_clave(texto_normalizado, vacias_extra=()):
     """Palabras con las que buscar el recordatorio («cancela el de regar» -> {'regar'})."""
     texto = fechas.quitar_horas(texto_normalizado)
@@ -261,7 +289,12 @@ def buscar_por_texto(reminders, texto_normalizado, vacias_extra=()):
         texto_r = fechas.quitar_acentos(r.get("text") or "")
         palabras_r = set(re.findall(r"[a-zñ]+", texto_r))
         if not texto_r and claves & {"alarma", "alarmas"}:
-            encontrados.append(r)
-        elif claves & palabras_r or any(c in texto_r for c in claves if len(c) >= 5):
-            encontrados.append(r)
-    return encontrados
+            encontrados.append((r, 1))
+        else:
+            puntos = sum(1 for c in claves if c in palabras_r or (len(c) >= 5 and c in texto_r))
+            if puntos:
+                encontrados.append((r, puntos))
+    # F2-13: «borra el de regar el huerto» con «regar» y «regar huerto» pendientes: vale el que
+    # encaja con más palabras (antes se preguntaba entre los dos). Con empate, todos.
+    mejor = max((p for _, p in encontrados), default=0)
+    return [r for r, p in encontrados if p == mejor]

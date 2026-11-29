@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Diseños del reloj (versión realista) - Reto Vall Companys</title>
+<style>
+  :root {
+    --verde: #0f5132; --verde2: #198754; --verdeclaro: #d1e7dd;
+    --ambar: #b45309; --ambarclaro: #fef3c7;
+    --rojo: #b91c1c; --rojoclaro: #fee2e2;
+    --azul: #1e3a8a; --azulclaro: #dbeafe;
+    --fondo: #f8fafc; --texto: #111827; --gris: #6b7280;
+  }
+  body { font-family: sans-serif; background: #1f2937; color: #e5e7eb; margin: 0; padding: 24px; }
+  h1 { margin: 0 0 4px; }
+  p.sub { margin: 0 0 8px; color: #9ca3af; max-width: 1100px; line-height: 1.4; }
+  ul.cambios { color: #9ca3af; margin: 0 0 24px; line-height: 1.5; }
+  .grid { display: flex; flex-wrap: wrap; gap: 32px; }
+  .item { width: 410px; }
+  .item h2 { font-size: 16px; margin: 0 0 6px; }
+  .nota { font-size: 13px; color: #9ca3af; margin: 8px 0 0; line-height: 1.4; }
+  code { background: #111827; color: #a7f3d0; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+
+  /* El reloj usa la fuente 5x7 del sistema ampliada: simulamos letra de pixel, gruesa y sin suavizar */
+  .reloj { width: 410px; height: 502px; border-radius: 70px; background: #000; position: relative; overflow: hidden; }
+  .pantalla { position: absolute; inset: 10px; border-radius: 62px; background: var(--fondo); color: var(--texto);
+    display: flex; flex-direction: column; align-items: center; padding: 22px 28px 18px; box-sizing: border-box;
+    font-family: "Lucida Console", "Courier New", monospace; font-weight: bold; -webkit-font-smoothing: none; text-transform: none; }
+  .barra { width: 100%; display: flex; justify-content: center; gap: 12px; font-size: 18px; }
+  .bat { color: var(--verde2); }
+  .cuerpo { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; }
+  .pie { width: 100%; border: 3px solid var(--verde2); border-radius: 14px; padding: 6px 10px; font-size: 16px; text-align: center; box-sizing: border-box; background: #fff; }
+  .titulo { font-size: 26px; }
+  .grande { font-size: 54px; letter-spacing: 1px; }
+  .medio { font-size: 20px; font-weight: normal; }
+  .peq { font-size: 15px; color: var(--gris); font-weight: normal; }
+  .dicho { font-size: 14px; color: var(--gris); font-weight: normal; font-style: italic; }
+  .tabla { width: 100%; font-size: 18px; text-align: left; border-collapse: collapse; }
+  .tabla td { padding: 4px 2px; border-bottom: 2px solid #e5e7eb; }
+  .tabla td.k { text-align: right; }
+  .cabecera { width: 100%; border-radius: 14px; padding: 6px; font-size: 17px; color: #fff; text-align: center; box-sizing: border-box; }
+  .opcion { width: 100%; border-radius: 16px; padding: 10px; font-size: 24px; background: var(--verde); color: #fff; box-sizing: border-box; }
+  .di { width: 100%; border-radius: 16px; padding: 8px; font-size: 20px; border: 3px dashed var(--verde2); color: var(--verde); box-sizing: border-box; }
+  .fisicos { width: 100%; display: flex; gap: 10px; }
+  .fisico { flex: 1; border-radius: 16px; padding: 8px 4px; font-size: 18px; color: #fff; text-align: center; }
+
+  /* Iconos dibujados con formas (en el reloj: fillCircle, fillRect, drawLine) */
+  .ico { width: 96px; height: 96px; border-radius: 50%; position: relative; flex: none; }
+  .ico.xl { width: 124px; height: 124px; }
+  .ico .p { position: absolute; background: #fff; border-radius: 4px; }
+  /* micro: capsula + base */
+  .mic .cap { left: 38%; top: 22%; width: 24%; height: 36%; border-radius: 12px; }
+  .mic .arco { left: 30%; top: 40%; width: 40%; height: 26%; background: transparent; border: 5px solid #fff; border-top: none; border-radius: 0 0 30px 30px; box-sizing: border-box; }
+  .mic .pata { left: 47%; top: 66%; width: 6%; height: 12%; }
+  .mic .base { left: 36%; top: 76%; width: 28%; height: 6%; }
+  /* check */
+  .chk .a { left: 24%; top: 50%; width: 30%; height: 10%; transform: rotate(45deg); transform-origin: left center; }
+  .chk .b { left: 38%; top: 66%; width: 46%; height: 10%; transform: rotate(-50deg); transform-origin: left center; }
+  /* cruz */
+  .cruz .a, .cruz .b { left: 22%; top: 45%; width: 56%; height: 10%; }
+  .cruz .a { transform: rotate(45deg); } .cruz .b { transform: rotate(-45deg); }
+  /* exclamacion */
+  .excl .a { left: 45%; top: 20%; width: 10%; height: 40%; }
+  .excl .b { left: 45%; top: 68%; width: 10%; height: 10%; border-radius: 50%; }
+  /* reloj de arena -> tres puntos */
+  /* llistats */
+  .llista { width: 100%; display: flex; gap: 8px; flex: 1; min-height: 0; }
+  .files { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+  .fila { display: flex; align-items: center; gap: 8px; font-size: 18px; padding: 5px 2px; border-bottom: 2px solid #e5e7eb; text-align: left; white-space: nowrap; }
+  .fila .cod { min-width: 52px; }
+  .fila .nom { flex: 1; overflow: hidden; text-overflow: clip; font-weight: normal; }
+  .tag { font-size: 13px; padding: 2px 6px; border-radius: 6px; color: #fff; }
+  .tag.e { background: var(--verde2); } .tag.m { background: #7c3aed; }
+  .scroll { width: 8px; border-radius: 4px; background: #e5e7eb; position: relative; }
+  .scroll i { position: absolute; left: 0; width: 8px; border-radius: 4px; background: var(--gris); }
+  .puntos { display: flex; gap: 14px; }
+  .puntos span { width: 22px; height: 22px; border-radius: 50%; background: var(--gris); }
+  .puntos span:nth-child(2) { opacity: .6; } .puntos span:nth-child(3) { opacity: .3; }
+  /* campana */
+  .camp .cuerpo-c { left: 28%; top: 24%; width: 44%; height: 42%; border-radius: 40px 40px 6px 6px; }
+  .camp .borde { left: 20%; top: 64%; width: 60%; height: 8%; }
+  .camp .bad { left: 43%; top: 74%; width: 14%; height: 10%; border-radius: 50%; }
+</style>
+</head>
+<body>
+<h1>Diseños del reloj, versión realista (410 × 502)</h1>
+<p class="sub">Solo lo que se puede hacer cambiando <code>watch_ui.cpp</code> (lo único que permite la guía). Datos de ejemplo de <code>docs/datos</code> (granja 0001 Los Almendros).</p>
+<p class="sub"><b>Plantilla de partida de la ficha F2-04.</b> Los códigos <code>#GRANJA|…</code> de abajo no se llegaron a usar: el reloj pinta las tarjetas con las etiquetas <code>[INFO]</code>, <code>[ELIGE]</code>, <code>[CONFIRMA]</code>, <code>[OK]</code> y <code>[ERROR]</code>. Lo que se ha hecho de verdad está en <code>pantalla_grande.html</code>, al lado de este archivo.</p>
+<ul class="cambios">
+  <li><b>Sin botones falsos:</b> la pantalla no envía nada; lo que antes eran botones ahora son pistas de qué decir (recuadro discontinuo). Solo BOOT y PWR, que son físicos, salen como bloques.</li>
+  <li><b>Sin emojis:</b> los iconos son formas (círculos, barras), como se dibujarían con la librería gráfica.</li>
+  <li><b>Letra de píxel:</b> el reloj usa la fuente 5×7 ampliada; los números grandes se ven así, gruesos.</li>
+  <li><b>"Lo que has dicho" sale después</b>, con la respuesta: mientras espera el reloj aún no lo sabe.</li>
+  <li><b>Sin cronómetro</b> al grabar: el redibujado lo controla un archivo que no se puede tocar.</li>
+  <li>Las pantallas de respuesta necesitan que el backend envíe un <b>código al principio del texto</b> (debajo de cada una). Si no lo lleva, se muestra la pantalla 12.</li>
+</ul>
+
+<div class="grid">
+
+  <div class="item">
+    <h2>1. Inicio</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>09:41</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="ico mic" style="background:var(--verde)"><i class="p cap"></i><i class="p arco"></i><i class="p pata"></i><i class="p base"></i></div>
+        <div class="titulo">¿Qué necesitas?</div>
+        <div class="di">Di: "pedir pienso"</div>
+        <div class="di" style="border-color:var(--azul);color:var(--azul)">Di: "poner un aviso"</div>
+        <div class="peq">Pulsa BOOT y habla</div>
+      </div>
+      <div class="pie">Último: pedido 1234 · 5.900 kg</div>
+    </div></div>
+    <p class="nota">Estado <code>STATE_IDLE</code> (<code>showIdlePrompt</code>). El pie sale del último mensaje guardado en el historial.</p>
+  </div>
+
+  <div class="item">
+    <h2>2. Escuchando</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>09:41</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="ico xl" style="background:var(--rojo);box-shadow:0 0 0 18px var(--rojoclaro)">
+          <i class="p" style="left:38%;top:20%;width:24%;height:38%;border-radius:14px"></i>
+          <i class="p" style="left:47%;top:64%;width:6%;height:12%"></i>
+          <i class="p" style="left:35%;top:74%;width:30%;height:6%"></i>
+        </div>
+        <div class="titulo" style="margin-top:18px">Te escucho</div>
+        <div class="fisicos">
+          <div class="fisico" style="background:var(--verde2)">BOOT<br>enviar</div>
+          <div class="fisico" style="background:var(--rojo)">PWR<br>cancelar</div>
+        </div>
+      </div>
+      <div class="pie" style="border-color:var(--rojo)">● Grabando</div>
+    </div></div>
+    <p class="nota">Estado <code>STATE_RECORDING</code>. BOOT y PWR sí son botones físicos de verdad.</p>
+  </div>
+
+  <div class="item">
+    <h2>3. Procesando</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>09:41</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="puntos"><span></span><span></span><span></span></div>
+        <div class="titulo">Un momento</div>
+        <div class="medio" style="color:var(--gris)">Comprobando…</div>
+      </div>
+      <div class="pie" style="border-color:var(--gris)">Enviando audio</div>
+    </div></div>
+    <p class="nota">Estado <code>STATE_UPLOADING</code>. Sin el texto entendido: llega junto con la respuesta.</p>
+  </div>
+
+  <div class="item">
+    <h2>4. Granja reconocida</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>09:41</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="dicho">Has dicho: "pienso para la granja uno"</div>
+        <div class="cabecera" style="background:var(--verde)">0001 · Los Almendros</div>
+        <div class="peq">ENGORDE · Lote 03</div>
+        <div class="medio">Etapa <b>2</b> · CC-21</div>
+        <div class="grande">5.900 kg</div>
+        <div class="peq">pendientes en esta etapa</div>
+      </div>
+      <div class="pie">¿Qué pienso y cuántos kilos?</div>
+    </div></div>
+    <p class="nota">Texto: <code>#GRANJA|0001 · Los Almendros|ENGORDE · Lote 03|Etapa 2 · CC-21|5.900 kg|¿Qué pienso y cuántos kilos?</code></p>
+  </div>
+
+  <div class="item">
+    <h2>5. Elegir una opción</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>09:41</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="cabecera" style="background:var(--azul)">0002 · 2 lotes activos</div>
+        <div class="titulo">¿Cuál quieres?</div>
+        <div class="opcion">03</div>
+        <div class="opcion">04</div>
+      </div>
+      <div class="pie" style="border-color:var(--azul)">Di "el tres" o "el cuatro"</div>
+    </div></div>
+    <p class="nota">Texto: <code>#ELIGE|0002 · 2 lotes activos|03|04</code>. Las opciones son para leer, no se pulsan. Nunca elige el sistema (reglas 4 y 7).</p>
+  </div>
+
+  <div class="item">
+    <h2>6. Confirmar pedido</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>09:42</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="cabecera" style="background:var(--verde)">0001 · Lote 03 · Entrega 01/12</div>
+        <table class="tabla">
+          <tr><td>CC-21 silo 1</td><td class="k">4.000</td></tr>
+          <tr><td>CC-21 silo 2</td><td class="k">1.900</td></tr>
+        </table>
+        <div class="grande" style="font-size:48px">5.900 kg</div>
+        <div class="di">Di "sí" o lo que cambias</div>
+      </div>
+      <div class="pie">¿Lo pido?</div>
+    </div></div>
+    <p class="nota">Texto: <code>#CONFIRMA|0001 · Lote 03 · Entrega 01/12|CC-21 silo 1=4.000|CC-21 silo 2=1.900|5.900 kg</code>. Regla 9.</p>
+  </div>
+
+  <div class="item">
+    <h2>7. Pedido creado</h2>
+    <div class="reloj"><div class="pantalla" style="background:var(--verdeclaro)">
+      <div class="barra"><span>09:42</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="ico xl chk" style="background:var(--verde2)"><i class="p a"></i><i class="p b"></i></div>
+        <div class="titulo">Pedido creado</div>
+        <div class="grande">5.900 kg</div>
+        <div class="medio">Nº 1234 · llega 01/12</div>
+      </div>
+      <div class="pie">0001 Los Almendros</div>
+    </div></div>
+    <p class="nota">Texto: <code>#OK|Pedido creado|5.900 kg|Nº 1234 · llega 01/12|0001 Los Almendros</code>. Verde + check.</p>
+  </div>
+
+  <div class="item">
+    <h2>8. Algo no cuadra (se puede corregir)</h2>
+    <div class="reloj"><div class="pantalla" style="background:var(--ambarclaro)">
+      <div class="barra"><span>09:42</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="ico excl" style="background:var(--ambar)"><i class="p a"></i><i class="p b"></i></div>
+        <div class="titulo">Silo 2 lleno</div>
+        <div class="medio">Caben <b>9.000 kg</b><br>y pides 10.000 kg</div>
+        <div class="di" style="border-color:var(--ambar);color:var(--ambar)">Di otra cantidad u otro silo</div>
+      </div>
+      <div class="pie" style="border-color:var(--ambar)">Sigo con el pedido</div>
+    </div></div>
+    <p class="nota">Texto: <code>#AVISO|Silo 2 lleno|Caben 9.000 kg y pides 10.000 kg|Di otra cantidad u otro silo</code>. Sigue en <code>PP_CAPTURE</code>.</p>
+  </div>
+
+  <div class="item">
+    <h2>9. No se puede</h2>
+    <div class="reloj"><div class="pantalla" style="background:var(--rojoclaro)">
+      <div class="barra"><span>09:42</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="ico cruz" style="background:var(--rojo)"><i class="p a"></i><i class="p b"></i></div>
+        <div class="titulo">Granja no vigente</div>
+        <div class="medio">La 0007 no admite pedidos</div>
+      </div>
+      <div class="pie" style="border-color:var(--rojo)">Di otra granja o "salir"</div>
+    </div></div>
+    <p class="nota">Texto: <code>#ERROR|Granja no vigente|La 0007 no admite pedidos|Di otra granja o "salir"</code>.</p>
+  </div>
+
+  <div class="item">
+    <h2>10. Confirmar aviso</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>18:10</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo">
+        <div class="cabecera" style="background:var(--azul)">Nuevo aviso</div>
+        <div class="grande">09:00</div>
+        <div class="medio">mañana · sáb 29/11</div>
+        <div class="medio">"Revisar el silo 2"</div>
+        <div class="peq">Tono 1</div>
+        <div class="di" style="border-color:var(--azul);color:var(--azul)">Di "sí" para guardarlo</div>
+      </div>
+      <div class="pie" style="border-color:var(--azul)">Recordatorios</div>
+    </div></div>
+    <p class="nota">Texto: <code>#AVISO_CONFIRMA|09:00|mañana · sáb 29/11|Revisar el silo 2|Tono 1</code>. Azul = agente de recordatorios.</p>
+  </div>
+
+  <div class="item">
+    <h2>11. Alarma sonando</h2>
+    <div class="reloj"><div class="pantalla" style="background:var(--azul);color:#fff">
+      <div class="barra"><span>09:00</span><span>■ 98%</span></div>
+      <div class="cuerpo">
+        <div class="ico camp" style="background:#fff">
+          <i class="p cuerpo-c" style="background:var(--azul)"></i><i class="p borde" style="background:var(--azul)"></i><i class="p bad" style="background:var(--azul)"></i>
+        </div>
+        <div class="grande">09:00</div>
+        <div class="titulo">Revisar el silo 2</div>
+      </div>
+      <div class="fisico" style="background:#fff;color:var(--azul);width:100%;flex:none">PWR para parar</div>
+    </div></div>
+    <p class="nota"><code>drawReminderOverlay</code> (ya está en <code>watch_ui.cpp</code>). El texto viene del recordatorio, no hace falta código.</p>
+  </div>
+
+  <div class="item">
+    <h2>12. Respuesta sin código (otros agentes)</h2>
+    <div class="reloj"><div class="pantalla">
+      <div class="barra"><span>18:25</span><span class="bat">■ 100%</span></div>
+      <div class="cuerpo" style="justify-content:flex-start;padding-top:12px">
+        <div class="dicho">Has dicho: "dame datos de las granjas"</div>
+        <div class="medio" style="text-align:left;font-size:21px;line-height:1.35;background:var(--verdeclaro);padding:12px;border-radius:16px">¿Qué información necesitas: últimos pedidos, consumo o stock previsto? Dime el dato y las fechas.</div>
+      </div>
+      <div class="pie">Pulsa BOOT y habla</div>
+    </div></div>
+    <p class="nota">Si el texto no empieza por <code>#</code> (otro agente de Brain, o un mensaje que aún no tiene formato): una sola tarjeta de texto grande, sin bafarada de chat.</p>
+  </div>
+
+  <div class="item">
+    <h2>13. Listado de granjas (cabe entero)</h2>
+    <div class="reloj"><div class="pantalla" style="padding-bottom:14px">
+      <div class="barra"><span>09:40</span><span class="bat">■ 100%</span></div>
+      <div class="cabecera" style="background:var(--verde);margin:8px 0">Granjas vigentes · 9</div>
+      <div class="llista">
+        <div class="files">
+          <div class="fila"><span class="cod">0001</span><span class="nom">Los Almendros</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0002</span><span class="nom">El Robledal</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0003</span><span class="nom">Can Rovira</span><span class="tag m">M</span></div>
+          <div class="fila"><span class="cod">0004</span><span class="nom">La Pradera</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0005</span><span class="nom">El Encinar</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0006</span><span class="nom">Mas del Sol</span><span class="tag m">M</span></div>
+          <div class="fila"><span class="cod">0008</span><span class="nom">Can Ferrer</span><span class="tag m">M</span></div>
+          <div class="fila"><span class="cod">0009</span><span class="nom">Los Olivos</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0011</span><span class="nom">Masia La Font</span><span class="tag m">M</span></div>
+        </div>
+      </div>
+      <div class="pie" style="margin-top:8px">Di el nombre o el número</div>
+    </div></div>
+    <p class="nota">Datos reales (<code>get_farms()</code> solo da las vigentes: faltan 0007, 0010 y 0012). E = engorde, M = madres.
+      Texto: <code>#LISTA|Granjas vigentes · 9|0001 Los Almendros=E|0002 El Robledal=E|…</code>. Sin código, la pantalla también puede partir por <code>;</code>, que es lo que ya devuelve <code>listar_granjas</code>.</p>
+  </div>
+
+  <div class="item">
+    <h2>14. Listado largo (se desplaza tocando)</h2>
+    <div class="reloj"><div class="pantalla" style="padding-bottom:14px">
+      <div class="barra"><span>09:40</span><span class="bat">■ 100%</span></div>
+      <div class="cabecera" style="background:var(--verde);margin:8px 0">Todas las granjas · 12</div>
+      <div class="llista">
+        <div class="files">
+          <div class="fila"><span class="cod">0004</span><span class="nom">La Pradera</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0005</span><span class="nom">El Encinar</span><span class="tag e">E</span></div>
+          <div class="fila"><span class="cod">0006</span><span class="nom">Mas del Sol</span><span class="tag m">M</span></div>
+          <div class="fila" style="color:var(--gris)"><span class="cod">0007</span><span class="nom">La Dehesilla</span><span class="tag" style="background:var(--rojo)">NO</span></div>
+          <div class="fila"><span class="cod">0008</span><span class="nom">Can Ferrer</span><span class="tag m">M</span></div>
+          <div class="fila"><span class="cod">0009</span><span class="nom">Los Olivos</span><span class="tag e">E</span></div>
+          <div class="fila" style="color:var(--gris)"><span class="cod">0010</span><span class="nom">El Pinar</span><span class="tag" style="background:var(--rojo)">NO</span></div>
+          <div class="fila"><span class="cod">0011</span><span class="nom">Masia La Font</span><span class="tag m">M</span></div>
+          <div class="fila" style="color:var(--gris)"><span class="cod">0012</span><span class="nom">Valle Verde</span><span class="tag" style="background:var(--rojo)">NO</span></div>
+        </div>
+        <div class="scroll"><i style="top:30%;height:70%"></i></div>
+      </div>
+      <div class="pie" style="margin-top:8px">↑ Desliza para ver más · 4-12 de 12</div>
+    </div></div>
+    <p class="nota">Si no cabe, se desplaza con el dedo (el scroll táctil ya existe: <code>scrollChatBy</code> en <code>watch_ui.cpp</code>). Barra lateral y "4-12 de 12" para saber dónde estás. NO = no vigente, en gris.</p>
+  </div>
+
+</div>
+</body>
+</html>

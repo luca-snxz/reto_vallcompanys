@@ -90,7 +90,7 @@ class OtroAgenteTest(unittest.TestCase):
         r = self.turno(brain, "No", "PP_EXIT", None, pregunta["agent_state"])
         self.assertFalse(r["delete_conversation"])
         self.assertEqual(parms(r), parms(antes))
-        self.assertTrue(r["reply"].startswith("Vale, seguimos."), r["reply"])
+        self.assertTrue(r["reply"].startswith("[SIGO] Vale, seguimos."), r["reply"])
         self.assertIn(tarjetas.quitar(antes["reply"]), r["reply"])
 
     def test_no_hace_falta_sigue(self):
@@ -139,7 +139,9 @@ class OtroAgenteTest(unittest.TestCase):
         self.assertTrue(vuelta["reply"].endswith("¿Confirmo?"), vuelta["reply"])
         r = self.turno(brain, "Sí", "PP_CREATE", validado, vuelta["agent_state"])
         self.assertEqual(len(brain.creados), 1)
-        self.assertTrue(r["delete_conversation"])
+        # Sigue abierta tras crear (decisión 2026-11-29-no-cerrar-tras-crear).
+        self.assertFalse(r["delete_conversation"])
+        self.assertIn("¿Algo más?", r["reply"])
 
 
 class DatosQueNoExistenTest(unittest.TestCase):
@@ -202,7 +204,7 @@ class PistasTest(unittest.TestCase):
         antes = self.turno(brain, "5000 kilos de CC-31 para la granja 2", "PP_CAPTURE", p)
         self.assertIn("silo", antes["reply"])
         r = self.turno(brain, "¿Cómo se insemina una vaca?", "PP_CAPTURE", p, antes["agent_state"])
-        self.assertEqual(r["reply"], "Eso no lo sé, solo llevo pedidos de pienso. " + antes["reply"])
+        self.assertEqual(r["reply"], "[SIGO] Eso no lo sé, solo llevo pedidos de pienso. " + tarjetas.quitar(antes["reply"]))
         self.assertEqual(parms(r)["Pedido"], parms(antes)["Pedido"])
 
     def test_contestar_con_un_nombre_no_es_otro_tema(self):

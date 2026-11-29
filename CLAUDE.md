@@ -153,14 +153,22 @@ Requisitos: Python 3.11 o 3.12. Las instrucciones oficiales (Windows) están en 
 
 ```bash
 python -m pip install -r requirements.txt
-.\ngrok.exe config add-authtoken TU_TOKEN   # solo la primera vez
-.\ngrok.exe http 5000                       # terminal 1 → copiar la URL
-# en config.py: DEVICE_ID = "ratonN" y PUBLIC_ENDPOINT_URL = "https://xxx.ngrok-free.app/agent"
-python app.py                               # terminal 2 (se registra solo en Brain)
+.\ngrok.exe config add-authtoken TU_TOKEN   # solo la primera vez en cada PC
+python -X utf8 tools/servidor.py            # comprueba el PC, abre ngrok, pone la URL en config.py y arranca app.py
 ```
 
+`tools/servidor.py` hace lo mismo que los pasos a mano de la guía (`.\ngrok.exe http 5000`,
+copiar la URL en `PUBLIC_ENDPOINT_URL` con `/agent`, `python app.py`) sin tocar `app.py`, y
+además marca `config.py` con `git update-index --skip-worktree` para que la URL no se suba.
+`--comprobar` solo revisa el PC (Python, Flask, puerto, ngrok y su token). Ctrl+C para todo.
+Si Brain está caído, lo dice y reintenta el registro hasta que vuelva. Dominio fijo de ngrok
+(`NGROK_DOMAIN` en `.env`), qué significa cada aviso y cómo mover el servidor de PC:
+**`docs/SERVIDOR.md`**.
+
 **Ojo con el trabajo en equipo:** hay **un solo reloj** (`raton8`), y Brain envía sus
-mensajes a la **última** URL registrada. **Solo Luca** ejecuta `python app.py` con ngrok.
+mensajes a la **última** URL registrada. **Solo el PC principal** ejecuta `python app.py` con
+ngrok: es el que tiene `tools/servidor.py` abierto. Quién es ahora: «Quién está en qué» de
+`docs/tareas/FASE2.md`.
 Los demás **nunca** ejecutan `python app.py` (al arrancar se registra y le roba el reloj):
 para probar usan `python tools/chat.py PedidoPienso` (o `Recordatorios`), que llama al
 mismo `/agent` y al mismo LLM sin registrar nada.
@@ -179,6 +187,8 @@ python -X utf8 tools/conversaciones.py --raras   # qué pasó en el reloj (regis
 
 Las pruebas por voz con el reloj están en `docs/PRUEBAS_RELOJ.md`. Qué significa cada dato de
 Brain (tipos, etapas, códigos de pienso, silos) y qué admite cada granja: `docs/base_de_datos.html`.
+Para entender el proyecto entero (reglas con su código, opcionales, extras, preguntas del jurado):
+`docs/guia_equipo.html`. Si cambias un comportamiento que sale allí, actualízala en la misma PR.
 
 ## 6. Entrega
 
@@ -241,7 +251,9 @@ Son reglas de la organización o cosas que rompen el proyecto si se saltan:
 - El firmware, solo lo que dice «Firmware: qué se puede tocar» (sección 2).
 - Acceso a Brain solo con `self.brain_api[...]`; nada de HTTP propio ni de importar de `app.py`.
 - Mantener `ModelName` y la estructura del JSON de cada agente.
-- **Solo Luca ejecuta `python app.py`** (un solo reloj: quien lo arranca se queda con él).
+- **Solo el PC principal ejecuta `python app.py`** (con `tools/servidor.py`; un solo reloj: quien
+  lo arranca se queda con él). Para cambiar de PC principal, el anterior para su servidor primero
+  (`docs/SERVIDOR.md`).
   Los demás prueban con `tools/chat.py` y `tools/escenarios.py`.
 - Nunca a GitHub: `.env`, la URL o el token de ngrok, `registros/`, claves. Entire sube la
   conversación con Claude al repo (privado): no pegues tokens ni contraseñas en el chat.

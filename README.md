@@ -8,6 +8,10 @@ El reloj, el paso de voz a texto y de texto a voz, el LLM y la base de datos los
 organización, en un servidor que se llama Brain. Lo nuestro es la lógica de los dos agentes, en
 Python, sobre la [plantilla del reto](https://github.com/Vallcompanys-IA/reto_vallcompanys).
 
+**Para entenderlo todo de una vez:** `docs/guia_equipo.html` (se abre con doble clic). Las 10 + 6
+reglas con su código, los opcionales, los extras, una conversación paso a paso y las preguntas
+que nos pueden hacer.
+
 ## Cómo funciona
 
 Cada frase del granjero hace este viaje:
@@ -86,7 +90,9 @@ voz es fácil pedir lo mismo dos veces. Solo avisa; decide el usuario con su sí
 Además lista los recordatorios pendientes («¿qué recordatorios tengo?»), o solo los de un día
 («¿qué tengo mañana?», «¿tengo algo el viernes?», «¿qué hay el 5 de diciembre?»), y los cancela
 por número o por texto («cancela el de regar»). Siempre pregunta antes de cancelar, y si hay varios que
-encajan, pregunta cuál.
+encajan, pregunta cuál. Solo cancela el que ha preguntado y solo con un «sí» del usuario o una
+orden clara («bórralo»): si contesta con otro número («vale, cancela el 13»), pregunta por ese,
+y si contesta con una pregunta, vuelve a preguntar. Que el LLM proponga cancelar no basta.
 
 También mueve uno que ya existe: «pasa el de regar a las 10», «retrasa el de vacunar media
 hora», «adelántalo una hora», «mueve el 14 al viernes». Pregunta antes («¿Muevo "regar" de las
@@ -95,6 +101,9 @@ eso sale bien, cancela el viejo**: si fallara la creación, el viejo sigue como 
 
 En los dos agentes, «salir», «cancelar» o «terminar» cierran la conversación en cualquier
 momento. Un «no» suelto al resumen no cierra: el agente pregunta qué hay que cambiar.
+Crear tampoco cierra: después de «Pedido N creado» (o del recordatorio) el agente dice «¿Algo
+más? Di salir para terminar.», con el pedido vacío para que otro «sí» no cree nada; si se pide
+otra vez lo mismo, avisa «Ojo: es igual que el pedido N» (`docs/decisiones/2026-11-29-no-cerrar-tras-crear.md`).
 
 Brain elige el agente con la primera frase y no lo cambia hasta que la conversación se
 cierra. Si al agente de pienso le piden un recordatorio, cierra él y pide repetir la frase,
@@ -132,6 +141,7 @@ ha entendido y repite el resumen.
 | `watch_chatbot/watch_ui.cpp` | Pantalla del reloj: colores por estado, tarjetas, scroll que sigue al dedo (solo lo que permite la organización) |
 | `tests/` | Tests unitarios |
 | `docs/` | Decisiones, plan, guion de la demo, pruebas de voz y el diario de cada uno |
+| `docs/guia_equipo.html` | Guía del equipo: todo el proyecto explicado, reglas con su código, conversación paso a paso y preguntas del jurado |
 | `docs/base_de_datos.html` | Qué hay en Brain explicado: tipos de granja, etapas, códigos de pienso, silos y qué se le puede pedir a cada granja |
 
 `app.py`, `call_LLM.py` y las guías (`GUIA_*.md`, `*/REGLAS_*.md`) son de la organización y no

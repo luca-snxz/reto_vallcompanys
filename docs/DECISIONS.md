@@ -252,7 +252,9 @@ Añade nuevas al principio. No borres las antiguas; si cambian, añade una nueva
   en el resumen y la puede cambiar antes de confirmar.
 - Por qué: en el reloj cada pregunta de más cansa, y el resumen ya le enseña la fecha.
 
-## 2026-11-28: Cerrar la conversación después de crear
+## 2026-11-28: Cerrar la conversación después de crear (SUSTITUIDA)
+> Sustituida el 29/11 por `docs/decisiones/2026-11-29-no-cerrar-tras-crear.md`: ya no se cierra.
+
 - Quién: luca-snxz y epl1185
 - Decisión: en los dos agentes, al crear el pedido o el recordatorio se llama a
   `end_conversation()` (`should_end_conversation_after_create` devuelve `True`). Si Brain falla,

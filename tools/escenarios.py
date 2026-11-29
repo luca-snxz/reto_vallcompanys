@@ -233,7 +233,7 @@ ESCENARIOS = [
         ("Dame la lista de granjas", {"cierra": False, "contiene": ["almendros", "masia"]}),
     ]},
     {"id": "B6b", "agente": PP, "turnos": [
-        ("¿Qué es el Robledal?", {"cierra": False, "contiene": ["0002"]}),
+        ("¿Qué es el Robledal?", {"cierra": False, "contiene": ["robledal", "etapa"]}),  # ficha de la granja (F2-10)
     ]},
     {"id": "B7", "agente": PP, "turnos": [
         ("¿Qué piensas hay para la granja 2?", {"cierra": False, "contiene": ["cc-31"]}),

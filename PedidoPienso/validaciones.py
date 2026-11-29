@@ -135,7 +135,10 @@ def validar_programa_madres(pedido, rows):
             errores.append(f"El silo {silo} no tiene pienso en el programa.")
         elif pienso not in permitidos[silo]:
             opciones = ", ".join(sorted(permitidos[silo]))
-            errores.append(f"El silo {silo} no admite {pienso}. Admite: {opciones}.")
+            # Frase más corta y natural para la voz. En la prueba P11 del reloj (29/11) la de antes
+            # («El silo 1 no admite CM-30. Admite: CM-20.») dio «Algo ha fallado» dos veces aunque
+            # el servidor sí contestó; la causa no se sabe (ver docs/PRUEBAS_RELOJ.md, P11).
+            errores.append(f"En el silo {silo} va {opciones}, no {pienso}.")
     return errores
 
 
