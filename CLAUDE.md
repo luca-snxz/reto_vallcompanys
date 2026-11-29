@@ -187,6 +187,8 @@ python -X utf8 tools/conversaciones.py --raras   # qué pasó en el reloj (regis
 
 Las pruebas por voz con el reloj están en `docs/PRUEBAS_RELOJ.md`. Qué significa cada dato de
 Brain (tipos, etapas, códigos de pienso, silos) y qué admite cada granja: `docs/base_de_datos.html`.
+Para entender el proyecto entero (reglas con su código, opcionales, extras, preguntas del jurado):
+`docs/guia_equipo.html`. Si cambias un comportamiento que sale allí, actualízala en la misma PR.
 
 ## 6. Entrega
 
