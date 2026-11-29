@@ -8,10 +8,6 @@ El reloj, el paso de voz a texto y de texto a voz, el LLM y la base de datos los
 organización, en un servidor que se llama Brain. Lo nuestro es la lógica de los dos agentes, en
 Python, sobre la [plantilla del reto](https://github.com/Vallcompanys-IA/reto_vallcompanys).
 
-**Para entenderlo todo de una vez:** `docs/guia_equipo.html` (se abre con doble clic). Las 10 + 6
-reglas con su código, los opcionales, los extras, una conversación paso a paso y las preguntas
-que nos pueden hacer.
-
 ## Cómo funciona
 
 Cada frase del granjero hace este viaje:
@@ -140,9 +136,7 @@ ha entendido y repite el resumen.
 | `tools/flashear_reloj.py` | Compila y carga el firmware en el reloj; pone el 8 solo en una copia temporal |
 | `watch_chatbot/watch_ui.cpp` | Pantalla del reloj: colores por estado, tarjetas, scroll que sigue al dedo (solo lo que permite la organización) |
 | `tests/` | Tests unitarios |
-| `docs/` | Decisiones, plan, guion de la demo, pruebas de voz y el diario de cada uno |
-| `docs/guia_equipo.html` | Guía del equipo: todo el proyecto explicado, reglas con su código, conversación paso a paso y preguntas del jurado |
-| `docs/base_de_datos.html` | Qué hay en Brain explicado: tipos de granja, etapas, códigos de pienso, silos y qué se le puede pedir a cada granja |
+| `docs/` | Decisiones, arquitectura, servidor, auditoría, pruebas de voz con el reloj, datos de Brain y diseño de la pantalla |
 
 `app.py`, `call_LLM.py` y las guías (`GUIA_*.md`, `*/REGLAS_*.md`) son de la organización y no
 los hemos tocado.
@@ -172,13 +166,15 @@ python -m unittest discover tests
 
 ## Equipo
 
-- Luca ([luca-snxz](https://github.com/luca-snxz)): prompt y estados de PedidoPienso, creación
-  del pedido y el servidor del reloj.
-- Eric ([epl1185](https://github.com/epl1185)): el agente de Recordatorios entero.
-- Héctor ([RecklessCat55](https://github.com/RecklessCat55)): datos de Brain, matching y los
-  opcionales de pienso.
-- Samuel ([Samuraky](https://github.com/Samuraky)): reglas de negocio de PedidoPienso.
+- Luca ([luca-snxz](https://github.com/luca-snxz))
+- Eric ([epl1185](https://github.com/epl1185))
+- Héctor ([RecklessCat55](https://github.com/RecklessCat55))
+- Samuel ([Samuraky](https://github.com/Samuraky))
+
+Lo hicimos los cuatro juntos: todos tocamos los dos agentes, los tests, las herramientas y el reloj.
 
 Cada decisión que tomamos está apuntada, con su porqué, en `docs/DECISIONS.md` (hasta el
-28/11) y en `docs/decisiones/` (una por archivo, desde entonces). Lo que hizo cada
-uno en cada sesión está en `docs/log/`.
+28/11) y en `docs/decisiones/` (una por archivo, desde entonces). Cada uno trabajó con su
+propio Claude siguiendo `CLAUDE.md`; los diarios de cada sesión, el reparto de tareas y las guías
+internas se quedaron en nuestro repositorio privado, así que algunas rutas que cita `CLAUDE.md`
+no están aquí.
