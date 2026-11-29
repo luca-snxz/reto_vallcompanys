@@ -55,8 +55,10 @@ uint16_t uiColorMutedText() {
 //   palabras. Cada estado tiene su color (verde listo, rojo grabando, ambar
 //   pensando, azul hablando, ambar oscuro recordatorio).
 // - Todo sale de la etiqueta del agente ([INFO], [ELIGE], [CONFIRMA], [OK],
-//   [ERROR]) y del formato (kilos, horas), nunca de la frase: si cambian los
-//   textos de los agentes, la pantalla sigue igual.
+//   [ERROR], [SIGO]) y del formato (kilos, horas), nunca de la frase: si cambian
+//   los textos de los agentes, la pantalla sigue igual. Nuestros agentes
+//   siempre ponen etiqueta: una respuesta sin ella es de Brain charlando (no ha
+//   elegido agente) y sale como pagina de ayuda que ensena como pedir una tarea.
 // - La barra de abajo dice siempre que hacer ahora, en una frase corta.
 // Las pantallas de WiFi usan el mismo tema claro y las mismas zonas de toque.
 // ---------------------------------------------------------------------------
@@ -664,14 +666,23 @@ static void fillViewport(uint16_t color) {
   gfx->fillRect(0, CHAT_AREA_TOP, gfx->width(), uiViewportBottom() - CHAT_AREA_TOP, color);
 }
 
-// Bienvenida (sin conversacion): que se puede pedir. Como hablar lo dice la barra.
+// Bienvenida (sin conversacion): que se puede pedir y dos frases que abren cada
+// agente (las mismas del recuadro de ayuda de la pagina de Brain). Como hablar
+// lo dice la barra.
 void drawWelcomePanel() {
   const int cx = gfx->width() / 2;
-  gfx->fillCircle(cx, 168, 76, uiStatusTint(UI_STATUS_READY));
-  gfx->fillCircle(cx, 168, 58, uiLightGreen());
-  drawMicIcon(cx, 170, 115, uiLightBackground(), uiLightGreen());
-  drawCenteredUiText("Pide pienso", 276, 4, uiLightInk());
-  drawCenteredUiText("o un aviso", 320, 4, uiLightInk());
+  gfx->fillCircle(cx, 136, 62, uiStatusTint(UI_STATUS_READY));
+  gfx->fillCircle(cx, 136, 47, uiLightGreen());
+  drawMicIcon(cx, 138, 95, uiLightBackground(), uiLightGreen());
+  drawCenteredUiText("Pide pienso", 214, 4, uiLightInk());
+  drawCenteredUiText("o un aviso", 258, 4, uiLightInk());
+
+  const int boxTop = 312;
+  const int boxHeight = 98;
+  fillRoundRectSafe(24, boxTop, gfx->width() - 48, boxHeight, 16, uiLightGreen());
+  fillRoundRectSafe(27, boxTop + 3, gfx->width() - 54, boxHeight - 6, 13, uiLightBackground());
+  drawCenteredUiText("\"Quiero pedir pienso\"", boxTop + 18, 3, uiLightGreen());
+  drawCenteredUiText("\"Recu\xC3\xA9rdame...\"", boxTop + 55, 3, uiLightGreen());
 }
 
 // Un boton fisico del reloj como bloque de color: nombre arriba, que hace abajo.
@@ -1566,11 +1577,15 @@ void clearChatHistory() {
 
 // ---------------------------------------------------------------------------
 // Tarjetas (investigacion UX del reloj; docs/DECISIONS.md, "Tarjetas del reloj").
-// El agente empieza la respuesta con [INFO], [ELIGE], [CONFIRMA], [OK] o [ERROR].
-// Aqui se quita la etiqueta y la respuesta se pinta como pagina de su color, con
-// icono y palabra, para saber de reojo si es un borrador, si ya esta hecho o si
-// hay que corregir algo. Sin etiqueta (o con una que no conocemos), pagina verde
-// clara sin icono: si el agente cambia, el reloj no se rompe.
+// El agente empieza la respuesta con [INFO], [ELIGE], [CONFIRMA], [OK], [ERROR] o
+// [SIGO]. Aqui se quita la etiqueta y la respuesta se pinta como pagina de su
+// color, con icono y palabra, para saber de reojo si es un borrador, si ya esta
+// hecho o si hay que corregir algo. [SIGO] (preguntas y lo demas) es la pagina
+// tranquila: verde clara, sin icono, solo el texto en grande.
+// Sin etiqueta (o con una que no conocemos) es Brain hablando sin agente: los
+// nuestros siempre la ponen (docs/decisiones/2026-11-29-respuestas-siempre-con-
+// etiqueta.md). Pagina gris de ayuda: su texto pequeno y un recuadro con lo que
+// hay que decir para empezar una tarea ("salir" ahi no hace nada).
 // ---------------------------------------------------------------------------
 
 enum ChatCardKind {
@@ -1580,6 +1595,7 @@ enum ChatCardKind {
   CHAT_CARD_CONFIRM,
   CHAT_CARD_OK,
   CHAT_CARD_ERROR,
+  CHAT_CARD_FOLLOW,  // [SIGO]: el agente pregunta o sigue contigo
 };
 
 // Medidas de una pagina (una pregunta y su respuesta, a pantalla completa).
@@ -1597,13 +1613,13 @@ static bool cardIsDigit(char c) {
 
 // Tipo de tarjeta y texto sin la etiqueta. body puede ser nullptr.
 ChatCardKind chatCardKindForText(const String& text, String* body) {
-  static const char *const tags[] = {"[INFO]", "[ELIGE]", "[CONFIRMA]", "[OK]", "[ERROR]"};
+  static const char *const tags[] = {"[INFO]", "[ELIGE]", "[CONFIRMA]", "[OK]", "[ERROR]", "[SIGO]"};
   static const ChatCardKind kinds[] = {
-    CHAT_CARD_INFO, CHAT_CARD_CHOOSE, CHAT_CARD_CONFIRM, CHAT_CARD_OK, CHAT_CARD_ERROR
+    CHAT_CARD_INFO, CHAT_CARD_CHOOSE, CHAT_CARD_CONFIRM, CHAT_CARD_OK, CHAT_CARD_ERROR, CHAT_CARD_FOLLOW
   };
   String trimmed = text;
   trimmed.trim();
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < (int)(sizeof(tags) / sizeof(tags[0])); i++) {
     if (trimmed.startsWith(tags[i])) {
       if (body != nullptr) {
         String rest = trimmed.substring(strlen(tags[i]));
@@ -1731,7 +1747,8 @@ static uint16_t chatPageInk(ChatCardKind kind) {
   switch (kind) {
     case CHAT_CARD_CHOOSE:
     case CHAT_CARD_CONFIRM: return gfx->color565(110, 78, 0);
-    case CHAT_CARD_NONE: return uiLightInk();
+    case CHAT_CARD_NONE:
+    case CHAT_CARD_FOLLOW: return uiLightInk();
     default: return chatCardAccent(kind);
   }
 }
@@ -1741,10 +1758,49 @@ static uint16_t chatPageBackground(ChatCardKind kind, bool hasReply) {
   if (!hasReply) {
     return uiLightBackground();
   }
+  if (kind == CHAT_CARD_FOLLOW) {
+    return gfx->color565(232, 245, 236);  // verde muy claro: seguimos con lo tuyo
+  }
   if (kind == CHAT_CARD_NONE) {
-    return gfx->color565(232, 245, 236);
+    return gfx->color565(236, 237, 240);  // gris: no es ninguno de nuestros agentes
   }
   return chatCardTint(kind);
+}
+
+// Icono y palabra arriba: solo las etiquetas que avisan de algo.
+static bool chatCardHasIcon(ChatCardKind kind) {
+  return kind != CHAT_CARD_NONE && kind != CHAT_CARD_FOLLOW;
+}
+
+// Recuadro de ayuda de la pagina de Brain (respuesta sin etiqueta): que decir
+// para que Brain abra uno de nuestros agentes. La primera linea va en negro y
+// los ejemplos en verde. Devuelve cuantas lineas salen (ya en Latin-1).
+static const int kHelpBoxPadding = 12;
+static const int kHelpBoxMaxLines = 6;
+static const int kHelpBrainMinLines = 2;
+
+static int chatHelpBoxLines(String lines[], bool firstOfPhrase[]) {
+  static const char *const phrases[] = {
+    "Eso no lo hago. Di:",
+    "\"Quiero pedir pienso\"",
+    "\"Recu\xC3\xA9rdame...\"",
+  };
+  const int width = gfx->width() - 48 - (kHelpBoxPadding * 2);
+  int count = 0;
+  for (int i = 0; i < 3 && count < kHelpBoxMaxLines; i++) {
+    const int added = uiWrapText(phrases[i], lines + count, kHelpBoxMaxLines - count, width, &uiFontMedium);
+    for (int k = 0; k < added; k++) {
+      firstOfPhrase[count + k] = (i == 0);
+    }
+    count += added;
+  }
+  return count;
+}
+
+static int chatHelpBoxHeight() {
+  String lines[kHelpBoxMaxLines];
+  bool first[kHelpBoxMaxLines];
+  return (chatHelpBoxLines(lines, first) * uiFontLineHeight(&uiFontMedium)) + (kHelpBoxPadding * 2);
 }
 
 static int chatViewportHeight() {
@@ -1850,6 +1906,8 @@ struct ChatPageLayout {
   bool hint;
   String figure;
   int contentHeight;
+  // Pagina de Brain (sin etiqueta) que es la ultima: lleva el recuadro de ayuda.
+  bool helpBox;
   // Lista (granjas, silos, recordatorios...): en lines van primero las del
   // titulo, luego las de las filas y al final las del texto que sigue.
   bool isList;
@@ -1958,7 +2016,7 @@ static int chatPageContentHeight(const ChatPageLayout& layout) {
   if (layout.userLineCount > 0) {
     height += (layout.userLineCount * uiFontLineHeight(&uiFontSmall)) + kPageGap;
   }
-  if (layout.kind != CHAT_CARD_NONE) {
+  if (chatCardHasIcon(layout.kind)) {
     height += kPageIconRowHeight + kPageGap;
   }
   if (layout.figure.length() > 0) {
@@ -1979,6 +2037,9 @@ static int chatPageContentHeight(const ChatPageLayout& layout) {
   if (layout.hint) {
     height += kPageGap + kPageHintHeight;
   }
+  if (layout.helpBox) {
+    height += kPageGap + chatHelpBoxHeight();
+  }
   return height;
 }
 
@@ -1994,6 +2055,7 @@ static void layoutChatPage(const ChatPage& page, bool isLast, ChatPageLayout& la
   layout.userLineCount = 0;
   layout.hint = false;
   layout.figure = "";
+  layout.helpBox = false;
   layout.isList = false;
   layout.headerLineCount = 0;
   layout.rowLineCount = 0;
@@ -2023,6 +2085,33 @@ static void layoutChatPage(const ChatPage& page, bool isLast, ChatPageLayout& la
   const String body = chatDisplayText(page.reply, &kind);
   layout.kind = kind;
   layout.hint = isLast && chatCardHint(kind).length() > 0;
+
+  // Brain sin agente: su texto en pequeno y, si es la ultima pagina, el recuadro
+  // de ayuda debajo. Para que el recuadro se vea sin deslizar, el texto se corta
+  // con "..." (la voz lo dice entero).
+  if (kind == CHAT_CARD_NONE) {
+    layout.helpBox = isLast;
+    layout.textFont = &uiFontMedium;
+    layout.lineHeight = uiFontLineHeight(&uiFontMedium);
+    int maxLines = CHAT_SPLIT_MAX_LINES;
+    if (layout.helpBox) {
+      layout.lineCount = 0;
+      const int room = chatViewportHeight() - chatPageContentHeight(layout);
+      maxLines = constrain(room / layout.lineHeight, kHelpBrainMinLines, (int)CHAT_SPLIT_MAX_LINES - 1);
+    }
+    int lineCount = uiWrapText(body, lines, maxLines + 1, chatContentWidth(), &uiFontMedium);
+    if (lineCount > maxLines) {
+      lineCount = maxLines;
+      String& last = lines[lineCount - 1];
+      while (last.length() > 1 && uiLatin1Width(last + "...", &uiFontMedium) > chatContentWidth()) {
+        last.remove(last.length() - 1);
+      }
+      last += "...";
+    }
+    layout.lineCount = lineCount;
+    layout.contentHeight = chatPageContentHeight(layout);
+    return;
+  }
 
   String header;
   String tail;
@@ -2585,7 +2674,7 @@ static void drawChatPage(
     y += (layout.userLineCount * userLineHeight) + kPageGap;
   }
 
-  if (layout.kind != CHAT_CARD_NONE) {
+  if (chatCardHasIcon(layout.kind)) {
     const String label = chatCardLabel(layout.kind);
     const int labelWidth = uiTextWidth(label, &uiFontBody);
     const int groupWidth = (kPageIconRadius * 2) + 14 + labelWidth;
@@ -2617,7 +2706,7 @@ static void drawChatPage(
       fillRoundRectSafe(16, y, screenWidth - 32, bandHeight, 12, chatCardAccent(layout.kind));
       for (int i = 0; i < layout.headerLineCount; i++) {
         uiDrawLatin1Centered(lines[i], 16, screenWidth - 32, y + kListHeaderPadding + (i * mediumLine) + capOffset,
-                             &uiFontMedium, layout.kind == CHAT_CARD_NONE ? uiLightBackground() : chatCardBandInk(layout.kind));
+                             &uiFontMedium, chatCardHasIcon(layout.kind) ? chatCardBandInk(layout.kind) : uiLightBackground());
       }
       y += bandHeight + kPageGap;
     }
@@ -2642,12 +2731,35 @@ static void drawChatPage(
   }
 
   // Texto centrado linea a linea; las cifras, con el fondo amarillo de rotulador.
+  // El de Brain (sin etiqueta), en gris y sin marcar: lo importante es el recuadro.
+  const bool fromBrain = layout.kind == CHAT_CARD_NONE;
   for (int i = firstTextLine; i < layout.lineCount; i++) {
     if (lineVisible(y)) {
       const int lineWidth = uiLatin1Width(lines[i], layout.textFont);
-      drawLatin1LineMarkingNumbers(lines[i], max(0, (screenWidth - lineWidth) / 2), y, layout.textFont, uiLightInk());
+      const int lineX = max(0, (screenWidth - lineWidth) / 2);
+      if (fromBrain) {
+        uiDrawLatin1(lines[i], lineX, y, layout.textFont, uiLightMuted());
+      } else {
+        drawLatin1LineMarkingNumbers(lines[i], lineX, y, layout.textFont, uiLightInk());
+      }
     }
     y += layout.lineHeight;
+  }
+
+  if (layout.helpBox) {
+    String helpLines[kHelpBoxMaxLines];
+    bool firstPhrase[kHelpBoxMaxLines];
+    const int helpCount = chatHelpBoxLines(helpLines, firstPhrase);
+    const int boxHeight = chatHelpBoxHeight();
+    const int mediumLine = uiFontLineHeight(&uiFontMedium);
+    const int capOffset = (mediumLine - uiFontCapHeight(&uiFontMedium)) / 2 - 2;
+    y += kPageGap;
+    fillRoundRectSafe(24, y, screenWidth - 48, boxHeight, 16, uiLightGreen());
+    fillRoundRectSafe(27, y + 3, screenWidth - 54, boxHeight - 6, 13, uiLightBackground());
+    for (int i = 0; i < helpCount; i++) {
+      uiDrawLatin1Centered(helpLines[i], 24, screenWidth - 48, y + kHelpBoxPadding + (i * mediumLine) + capOffset,
+                           &uiFontMedium, firstPhrase[i] ? uiLightInk() : uiLightGreen());
+    }
   }
 
   if (layout.hint) {

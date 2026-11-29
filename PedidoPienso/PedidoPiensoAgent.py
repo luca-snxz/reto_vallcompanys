@@ -1759,7 +1759,7 @@ class PedidoPiensoAgent:
         return True
 
     def set_message(self, message_text, message_voice=None, tarjeta=None):
-        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None (burbuja normal).
+        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None ([SIGO], página tranquila).
 
         La etiqueta no se guarda en el estado: se pone solo en `reply` (build_result).
         """
@@ -1771,7 +1771,9 @@ class PedidoPiensoAgent:
         reply_text = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply_text).strip()
         result = {
-            "reply": tarjetas.poner(reply_text, self._tarjeta) or "No tengo una respuesta valida ahora mismo.",
+            # Sin tarjeta propia, [SIGO]: el reloj distingue así lo nuestro de Brain charlando.
+            "reply": tarjetas.poner(reply_text or "No tengo una respuesta valida ahora mismo.",
+                                    self._tarjeta or tarjetas.SIGO),
             "voice_reply": reply_voice or reply_text,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,

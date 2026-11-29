@@ -955,7 +955,7 @@ class TestLasDoce(unittest.TestCase):
 
     def test_pregunta_mediodia_o_noche(self):
         r = self.preguntar()
-        self.assertEqual(r["reply"], "¿A las 12 del mediodía o de la noche?")
+        self.assertEqual(r["reply"], "[SIGO] ¿A las 12 del mediodía o de la noche?")
         self.assertEqual(r["agent_state"]["ModelParms"]["PendienteHora"], "00:00")
         self.assertEqual(self.rem(r)["Hora"], "")
         self.assertEqual(r["agent_state"]["ModelParms"]["Validado"], "No")
@@ -982,7 +982,7 @@ class TestLasDoce(unittest.TestCase):
 
     def test_y_media_de_la_noche(self):
         r1 = self.preguntar("recuérdame comer el 20 de diciembre a las 12 y media", "12:30")
-        self.assertEqual(r1["reply"], "¿A las 12:30 del mediodía o de la noche?")
+        self.assertEqual(r1["reply"], "[SIGO] ¿A las 12:30 del mediodía o de la noche?")
         r2, _ = turno("de la noche", llm(texto="comer", fecha="20-12-2026", hora="00:30"), r1["agent_state"])
         self.assertEqual((self.rem(r2)["Fecha"], self.rem(r2)["Hora"]), ("21-12-2026", "00:30"))
 
@@ -1002,7 +1002,7 @@ class TestLasDoce(unittest.TestCase):
         # «a las 12» -> «de la noche» -> «el viernes»: final del viernes (sábado 00:00).
         r1 = self.preguntar("recuérdame comer a las 12", fecha="")
         r2, _ = turno("de la noche", llm(texto="comer"), r1["agent_state"])
-        self.assertEqual(r2["reply"], "¿Para qué día?")
+        self.assertEqual(r2["reply"], "[SIGO] ¿Para qué día?")
         self.assertEqual(self.rem(r2)["Hora"], "24:00")
         r3, _ = turno("el viernes", llm(texto="comer", fecha="04-12-2026", hora="24:00"), r2["agent_state"])
         self.assertEqual((self.rem(r3)["Fecha"], self.rem(r3)["Hora"]), ("05-12-2026", "00:00"))
@@ -1032,7 +1032,7 @@ class TestLasDoce(unittest.TestCase):
     def test_las_otras_horas_siguen_igual(self):
         r, _ = turno("recuérdame comer el 20 de diciembre a las 2",
                      llm(texto="comer", fecha="20-12-2026", hora="02:00"))
-        self.assertEqual(r["reply"], "¿A las 2 de la mañana o de la tarde?")
+        self.assertEqual(r["reply"], "[SIGO] ¿A las 2 de la mañana o de la tarde?")
         r, _ = turno("recuérdame comer el 20 de diciembre a las 0:15",
                      llm(texto="comer", fecha="20-12-2026", hora="00:15"))
         self.assertEqual(estado(r), "REM_CONFIRM")
@@ -1071,7 +1071,7 @@ class TestHoraFueraDelAviso(unittest.TestCase):
         # Fuera del aviso no queda ninguna hora: se mira el mensaje entero (más vale preguntar).
         r, _ = turno("recuérdame regar a las 2 mañana",
                      llm(texto="regar a las 2", fecha="29-11-2026", hora="02:00"))
-        self.assertEqual(r["reply"], "¿A las 2 de la mañana o de la tarde?")
+        self.assertEqual(r["reply"], "[SIGO] ¿A las 2 de la mañana o de la tarde?")
 
     def test_pedir_crear_no_es_consultar(self):
         for frase in ("tengo algo que hacer mañana a las 9 de la mañana, recuérdamelo",
@@ -1380,7 +1380,7 @@ class TestMover(unittest.TestCase):
     def test_no_no_mueve_nada(self):
         r1, brain = self.pedir("pasa el de regar a las 10")
         r2, brain = self.seguir("no", r1, brain)
-        self.assertEqual(r2["reply"], "Vale, no lo muevo.")
+        self.assertEqual(r2["reply"], "[SIGO] Vale, no lo muevo.")
         self.assertEqual(brain.orden, [])
         self.assertIsNone(self.pendiente_mover(r2))
 
@@ -1415,7 +1415,7 @@ class TestMover(unittest.TestCase):
 
     def test_sin_destino_pregunta_adonde(self):
         r1, brain = self.pedir("mueve el de vacunar")
-        self.assertEqual(r1["reply"], '¿A qué día u hora paso "vacunar cerdas"?')
+        self.assertEqual(r1["reply"], '[SIGO] ¿A qué día u hora paso "vacunar cerdas"?')
         r2, brain = self.seguir("a las 6 de la tarde", r1, brain, llm("REM_CAPTURE"))
         self.assertEqual(self.pendiente_mover(r2)["Hora"], "18:00")
 
@@ -1569,7 +1569,7 @@ class TestMoverNoEsCrear(unittest.TestCase):
                          None, BrainConOrden(pendientes=[REGAR, VACUNAR]))
         self.assertIsNone(r["agent_state"]["ModelParms"].get("PendienteMover"))
         # «a las 10» sin franja: pregunta mañana o tarde (antes: «¿Cuál muevo?»).
-        self.assertEqual(r["reply"], "¿A las 10 de la mañana o de la tarde?")
+        self.assertEqual(r["reply"], "[SIGO] ¿A las 10 de la mañana o de la tarde?")
         self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Texto"], "cuando pasa el del gas")
 
     def test_recuerdame_que_pasa_el_de_la_luz_crea(self):
@@ -1593,7 +1593,7 @@ class TestMoverNoEsCrear(unittest.TestCase):
         # Con el LLM real: «Mañana» se tomaba por «de la mañana» y volvía a pedir el día.
         r, _ = turno("recuérdame regar ayer a las 9", llm("REM_CAPTURE", "regar", "27-11-2026", "09:00"))
         r, _ = turno("Mañana", llm("REM_CAPTURE", "regar", "29-11-2026", "09:00"), r["agent_state"])
-        self.assertEqual(r["reply"], "¿A las 9 de la mañana o de la tarde?")
+        self.assertEqual(r["reply"], "[SIGO] ¿A las 9 de la mañana o de la tarde?")
         self.assertEqual(r["agent_state"]["ModelParms"]["Reminder"]["Fecha"], "29-11-2026")
         r, _ = turno("de la mañana", llm("REM_CAPTURE", "regar", "29-11-2026", "09:00"), r["agent_state"])
         self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "REM_CONFIRM", r["reply"])

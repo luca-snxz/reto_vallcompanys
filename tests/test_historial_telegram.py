@@ -243,7 +243,7 @@ class TestEnvio(Base):
             with self.assertLogs("historial_telegram", level="WARNING"):
                 resultado = agente.build_result()
                 ht.esperar()
-        self.assertEqual(resultado["reply"], "Hola.")
+        self.assertEqual(resultado["reply"], "[SIGO] Hola.")
 
     def test_espera_si_telegram_pide_frenar(self):
         respuestas = [
