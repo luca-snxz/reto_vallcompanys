@@ -10,6 +10,9 @@ Qué hace, en este orden:
 2. En la copia sustituye la X por el número de config.DEVICE_ID (raton8 -> 8) en DEVICE_ID,
    DEFAULT_WIFI_SSID y DEFAULT_WIFI_PASS. Es lo único que permite cambiar la organización en
    esas tres variables (watch_chatbot/GUIA_PERSONALIZACION_RELOJ.md); el resto va tal cual.
+   Si la organización mueve Brain (29/11: «Recompileu el rellotge canviant BRAIN_BASE_URL»),
+   SERVER_URL pasa a ser config.BRAIN_BASE_URL + "/ask", también solo en la copia: así el reloj
+   y app.py hablan siempre con el mismo Brain.
 3. Compila con arduino-cli (placa ESP32-S3, huge_app, PSRAM OPI) y, si no es --solo-compilar,
    lo carga por USB.
 4. Apunta en registros/reloj-firmware.txt (fuera de git) qué versión lleva el reloj.
@@ -42,6 +45,9 @@ CONFIG_IDE = Path.home() / ".arduinoIDE" / "arduino-cli.yaml"
 # arduino-cli suelto (winget install ArduinoSA.CLI), como en el PC de Samuel.
 CLI_WINGET = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Arduino CLI" / "arduino-cli.exe"
 
+# SERVER_URL de la plantilla: se cambia solo si la organización mueve Brain (config.BRAIN_BASE_URL).
+SERVER_URL_PLANTILLA = "https://informaticaia.vallcompanys.es/ask"
+
 # Las tres variables y su valor de plantilla. Solo se cambia la X.
 PLANTILLA = {
     "DEVICE_ID": "ratonX",
@@ -69,6 +75,13 @@ def preparar_copia(destino, numero):
         if n != 1:
             sys.exit(f"No encuentro {variable} = \"{valor}\" una sola vez en watch_app.cpp: "
                      "¿alguien lo ha cambiado en el repo? Tiene que quedarse con la X.")
+    servidor = str(config.BRAIN_BASE_URL).rstrip("/") + "/ask"
+    if servidor != SERVER_URL_PLANTILLA:
+        patron = re.compile(r'(\bSERVER_URL\s*=\s*")' + re.escape(SERVER_URL_PLANTILLA) + r'(")')
+        texto, n = patron.subn(lambda m: m.group(1) + servidor + m.group(2), texto)
+        if n != 1:
+            sys.exit(f"No encuentro SERVER_URL = \"{SERVER_URL_PLANTILLA}\" una sola vez en watch_app.cpp.")
+        print(f"Brain de la organización: el reloj llamará a {servidor}", flush=True)
     app.write_text(texto, encoding="utf-8")
     return sketch
 
