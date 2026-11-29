@@ -134,8 +134,9 @@ class RecordatoriosTarjetasTest(unittest.TestCase):
         self.assertEqual(etiqueta(r2), tarjetas.OK, r2["reply"])
 
     def test_pregunta_sin_tarjeta(self):
+        # Sin tarjeta propia: [SIGO] (docs/decisiones/2026-11-29-respuestas-siempre-con-etiqueta.md).
         r, _ = rec.turno("recuérdame regar mañana", rec.llm(texto="regar", fecha="29-11-2026"))
-        self.assertIsNone(etiqueta(r))
+        self.assertEqual(etiqueta(r), tarjetas.SIGO)
 
     def test_catalan_dacord_confirma(self):
         r, b = rec.turno("recuérdame regar mañana a las 10 de la mañana",

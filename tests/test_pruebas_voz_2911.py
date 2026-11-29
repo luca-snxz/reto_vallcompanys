@@ -94,7 +94,7 @@ class RuidoTest(unittest.TestCase):
                              ("Muchas gracias.", "De nada. Para terminar, di salir.")):
             with self.subTest(frase=frase):
                 r2 = turno(brain, frase, "PP_EXIT", None, r["agent_state"])
-                self.assertTrue(r2["reply"].startswith(aviso), r2["reply"])
+                self.assertTrue(r2["reply"].startswith("[SIGO] " + aviso), r2["reply"])
                 self.assertIn("5000 kg", r2["reply"])  # repite el error de antes
                 self.assertEqual(parms(r2), antes)
                 self.assertFalse(r2["delete_conversation"])
@@ -119,7 +119,7 @@ class RuidoTest(unittest.TestCase):
         antes = copy.deepcopy(r["agent_state"]["ModelParms"])
         r2, brain = tr.turno("Subtítulos por la comunidad de Amara.org", tr.llm("REM_WAITING_REQUEST"),
                              r["agent_state"], brain)
-        self.assertTrue(r2["reply"].startswith("No te he oído bien."), r2["reply"])
+        self.assertTrue(r2["reply"].startswith("[SIGO] No te he oído bien."), r2["reply"])
         self.assertEqual(r2["agent_state"]["ModelParms"], antes)
         self.assertFalse(r2["delete_conversation"])
         self.assertEqual(brain.creados, [])
@@ -174,7 +174,7 @@ class RecordatoriosVozTest(unittest.TestCase):
         r, _ = tr.turno("Cancela el de regar", tr.llm("REM_CANCEL"), None, brain)
         self.assertIn("¿Cuál cancelo?", r["reply"])
         r, brain = tr.turno("Ninguno.", tr.llm("REM_CANCEL"), r["agent_state"], brain)
-        self.assertEqual(r["reply"], "Vale, no cancelo nada.")
+        self.assertEqual(r["reply"], "[SIGO] Vale, no cancelo nada.")
         self.assertEqual(brain.cancelados, [])
 
     def test_ninguno_no_mueve_nada(self):
@@ -182,7 +182,7 @@ class RecordatoriosVozTest(unittest.TestCase):
         r, _ = tr.turno("Pasa el de regar a las 11 de la mañana", tr.llm("REM_CAPTURE"), None, brain)
         self.assertIn("¿Cuál muevo?", r["reply"])
         r, brain = tr.turno("ninguno de los dos", tr.llm("REM_CAPTURE"), r["agent_state"], brain)
-        self.assertEqual(r["reply"], "Vale, no muevo ninguno.")
+        self.assertEqual(r["reply"], "[SIGO] Vale, no muevo ninguno.")
         self.assertEqual((brain.creados, brain.cancelados), ([], []))
 
 

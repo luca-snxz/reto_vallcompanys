@@ -7,6 +7,12 @@ Sale de la investigación UX del reloj para granjeros (docs/DECISIONS.md, «Tarj
     [CONFIRMA]  resumen antes de crear         -> tarjeta amarilla, "BORRADOR"
     [OK]        creado o cancelado             -> tarjeta verde
     [ERROR]     rechazo con motivo y propuesta -> tarjeta roja
+    [SIGO]      todo lo demás: preguntas, saludos -> página verde clara, tranquila
+
+Toda respuesta de nuestros agentes lleva etiqueta: lo que no tiene otra sale con [SIGO]
+(build_result de cada agente). Así el reloj sabe que una respuesta SIN etiqueta es de Brain
+charlando (no ha elegido agente) y enseña cómo pedir una tarea
+(docs/decisiones/2026-11-29-respuestas-siempre-con-etiqueta.md).
 
 Reglas:
 - La etiqueta va SOLO en `reply` (pantalla). Nunca en `voice_reply`: el reloj la leería.
@@ -23,8 +29,9 @@ ELIGE = "ELIGE"
 CONFIRMA = "CONFIRMA"
 OK = "OK"
 ERROR = "ERROR"
+SIGO = "SIGO"  # «te pregunto / sigo contigo»: la que lleva lo que no tiene otra
 
-TARJETAS = (INFO, ELIGE, CONFIRMA, OK, ERROR)
+TARJETAS = (INFO, ELIGE, CONFIRMA, OK, ERROR, SIGO)
 
 _RE_ETIQUETA = re.compile(r"^\s*\[(" + "|".join(TARJETAS) + r")\]\s*", re.IGNORECASE)
 

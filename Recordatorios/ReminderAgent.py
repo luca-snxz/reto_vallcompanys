@@ -1562,7 +1562,7 @@ class ReminderAgent:
         return None if (mensaje or "").strip().startswith("¿") else tarjetas.ERROR
 
     def set_message(self, text, voice_text=None, tarjeta=None):
-        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None. Va solo en `reply`."""
+        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None ([SIGO]). Va solo en `reply`."""
         text = tarjetas.quitar(self.texto_para_reloj(text))
         voice_text = tarjetas.quitar(self.texto_para_reloj(voice_text)) if voice_text else voice_text
         message_text = (text or "").strip() or "Indicame que necesitas."
@@ -1576,10 +1576,11 @@ class ReminderAgent:
             return self._tarjeta
         # El resumen y los avisos de «ya tienes otro» esperan un sí: tarjeta de confirmar.
         estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
-        return tarjetas.CONFIRMA if estado == "REM_CONFIRM" else None
+        # Lo demás, [SIGO]: el reloj distingue así lo nuestro de Brain charlando.
+        return tarjetas.CONFIRMA if estado == "REM_CONFIRM" else tarjetas.SIGO
 
     def build_result(self):
-        reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
+        reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip() or "Indicame que necesitas."
         voice_reply = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
         result = {
             "reply": tarjetas.poner(reply, self.tarjeta_final()),

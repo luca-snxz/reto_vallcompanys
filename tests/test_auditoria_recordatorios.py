@@ -54,7 +54,7 @@ class HoraSueltaTest(unittest.TestCase):
 
     def sin_hora(self):
         r, b = turno("recuérdame regar mañana", llm(texto="regar", fecha="29-11-2026"))
-        self.assertEqual(r["reply"], "¿A qué hora?")
+        self.assertEqual(r["reply"], "[SIGO] ¿A qué hora?")
         return r, b
 
     def test_cinco(self):
