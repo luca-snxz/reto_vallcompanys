@@ -176,26 +176,46 @@ def info_granja(farm, programa):
     return {"tipo": tipo, "etapa": etapa, "pienso": fila["Pienso"], "pendiente": _pendiente(fila)}
 
 
+def _limites(fila):
+    """(mínimo para pasar, máximo) de una etapa, igual que validaciones.limites_etapa.
+
+    Se multiplica antes de dividir: con `22000 * (1 + 40/100)` la coma flotante da 30799,99…
+    y el reloj decía que cabía un kilo menos de lo que la validación deja pedir.
+    (No se importa de validaciones porque validaciones ya importa este módulo.)
+    """
+    prevista = _num(fila.get("Prevista"))
+    minimo = round(prevista * (100 - _num(fila.get("DesvioInf"))) / 100, 6)
+    maximo = round(prevista * (100 + _num(fila.get("Desvio"))) / 100, 6)
+    return minimo, maximo
+
+
 def mensaje_granja(farm, programa):
+    """Opcional 5 (etapa, pienso principal y pendiente) más lo que la validación deja pedir.
+
+    Sale de las mismas cuentas que validaciones.validar_programa_engorde, para que el reloj no
+    diga «pendiente 2900 kg» y luego acepte 5900 sin explicar por qué (granja 0001, F2-10).
+    """
     info = info_granja(farm, programa)
     nombre = farm.get("Nombre", farm.get("Granja"))
     if info["etapa"] is None:
         return f"{nombre} (madres). Piensos: {', '.join(info['piensos'])}."
+    rows = programa.get("rows", [])
+    fila = next(r for r in rows if int(r["Etapa"]) == info["etapa"])
+    real = _num(fila.get("Real"))
+    minimo, maximo = _limites(fila)
+    cabe = max(0, math.floor(maximo - real))
     if info["pendiente"] == 0:
         # Etapa ya cubierta (prueba P14 del reloj: «etapa 3, pienso CC-31, pendiente 0 kg» no
-        # decía qué se podía pedir). Lo que aún cabe hasta el máximo y si ya toca la siguiente.
-        rows = programa.get("rows", [])
-        fila = next(r for r in rows if int(r["Etapa"]) == info["etapa"])
-        real, prevista = _num(fila.get("Real")), _num(fila.get("Prevista"))
-        cabe = max(0, int(prevista * (1 + _num(fila.get("Desvio")) / 100) - real))
+        # decía qué se podía pedir).
         texto = f"{nombre}: la etapa {info['etapa']} ({info['pienso']}) ya está cubierta"
         texto += f"; caben {cabe} kg más." if cabe else "."
-        siguiente = next((r for r in rows if int(r["Etapa"]) == info["etapa"] + 1), None)
-        if siguiente and real >= prevista * (1 - _num(fila.get("DesvioInf")) / 100):
-            texto += f" Ya puedes pedir {siguiente['Pienso']} (etapa {info['etapa'] + 1})."
-        return texto
-    return (f"{nombre}: etapa {info['etapa']}, pienso {info['pienso']}, "
-            f"pendiente {info['pendiente']} kg.")
+    else:
+        texto = f"{nombre}: etapa {info['etapa']}, pienso {info['pienso']}, pendiente {info['pendiente']} kg"
+        texto += f" (caben {cabe})." if cabe != info["pendiente"] else "."
+    siguiente = next((r for r in rows if int(r["Etapa"]) == info["etapa"] + 1), None)
+    if siguiente and real >= minimo:
+        texto += f" Ya puedes pedir {siguiente['Pienso']} (etapa {info['etapa'] + 1})."
+    return texto
 
 
 # --------------------------------------------------------------------------- secundarios

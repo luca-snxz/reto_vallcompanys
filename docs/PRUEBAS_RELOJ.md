@@ -4,7 +4,7 @@ Lista para probar con el reloj de verdad qué funciona y qué no. Cada prueba ti
 (`P01`…). Se dicen las frases en orden, una por grabación (BOOT, hablar, BOOT).
 
 **Antes de empezar**
-- El servidor del reloj arrancado en el PC principal (desde el 29/11, el de Samuel: `python app.py` + ngrok) con `main` al día.
+- El servidor del reloj arrancado en el PC principal (desde el 29/11, el de Samuel) con `main` al día: `python -X utf8 tools/servidor.py` (ngrok + `config.py` + `app.py`).
 - **La columna «Antes» dice qué hacer antes de cada prueba:**
   - **«salir»**: di «salir» (una grabación) antes de la frase de la prueba. La anterior dejó la
     conversación abierta y, sin salir, la frase iría al mismo agente con lo que tenía a medias.

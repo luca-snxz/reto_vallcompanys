@@ -153,11 +153,14 @@ Requisitos: Python 3.11 o 3.12. Las instrucciones oficiales (Windows) están en 
 
 ```bash
 python -m pip install -r requirements.txt
-.\ngrok.exe config add-authtoken TU_TOKEN   # solo la primera vez
-.\ngrok.exe http 5000                       # terminal 1 → copiar la URL
-# en config.py: DEVICE_ID = "ratonN" y PUBLIC_ENDPOINT_URL = "https://xxx.ngrok-free.app/agent"
-python app.py                               # terminal 2 (se registra solo en Brain)
+.\ngrok.exe config add-authtoken TU_TOKEN   # solo la primera vez en cada PC
+python -X utf8 tools/servidor.py            # comprueba el PC, abre ngrok, pone la URL en config.py y arranca app.py
 ```
+
+`tools/servidor.py` hace lo mismo que los pasos a mano de la guía (`.\ngrok.exe http 5000`,
+copiar la URL en `PUBLIC_ENDPOINT_URL` con `/agent`, `python app.py`) sin tocar `app.py`, y
+además marca `config.py` con `git update-index --skip-worktree` para que la URL no se suba.
+`--comprobar` solo revisa el PC (Python, Flask, puerto, ngrok y su token). Ctrl+C para todo.
 
 **Ojo con el trabajo en equipo:** hay **un solo reloj** (`raton8`), y Brain envía sus
 mensajes a la **última** URL registrada. **Solo el PC principal** ejecuta `python app.py` con
