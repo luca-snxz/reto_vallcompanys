@@ -61,6 +61,24 @@ _AFIRMATIVOS = {
     "d acord", "dacord", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "si d acord",
 }
 
+# Regla 9 (issue #41): un «sí» dicho de otras formas («sí sí», «perfecto, gracias», «vale,
+# créalo», «inténtalo otra vez»). Vale si la frase tiene al menos una palabra de «sí» y TODAS
+# las demás son de esta lista: así «sí, ¿y cuándo llega?» o «gracias» no crean nada.
+_SI_NUCLEO = {
+    "si", "vale", "ok", "okay", "okey", "confirmo", "confirma", "confirmalo", "confirmar",
+    "confirmado", "adelante", "correcto", "perfecto", "claro", "hazlo", "venga", "dale",
+    "exacto", "genial", "bien", "crealo", "pidelo", "mandalo", "envialo", "intentalo",
+    "reintentalo", "reintenta", "endavant", "vinga", "perfecte", "correcte", "fes-ho", "dacord",
+}
+_SI_FRASES = ("de acuerdo", "d acord", "esta bien", "por supuesto",
+              "vuelve a intentarlo", "me parece bien")
+_SI_RELLENO = {
+    "pues", "bueno", "y", "ya", "el", "lo", "la", "pedido", "pedidos", "todo", "asi", "muy",
+    "por", "favor", "gracias", "de", "acuerdo", "d", "acord", "esta", "supuesto",
+    "eso", "es", "otra", "vez", "vuelve", "a", "intentarlo", "me", "parece", "crea", "haz",
+    "pide", "manda", "envia", "mismo", "ese", "este",
+}
+
 
 # Lo que es del agente de Recordatorios. Brain solo elige agente al empezar la conversación
 # (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no cerramos, el granjero que
@@ -434,8 +452,17 @@ class PedidoPiensoAgent:
         return bool(palabras & _PALABRAS_SALIR) and palabras <= (_PALABRAS_SALIR | relleno)
 
     def _usuario_afirma(self):
+        """El usuario dice «sí» y nada más. Es lo ÚNICO que crea un pedido (regla 9): el
+        `PP_CREATE` del LLM no cuenta (issue #41). Ante la duda, False: solo se repregunta."""
         texto = _normalizar(self.userMessageText)
-        return texto in _AFIRMATIVOS
+        if texto in _AFIRMATIVOS:
+            return True
+        palabras = texto.split()
+        # Una pregunta («vale, ¿y el precio?») nunca es un «sí».
+        if not palabras or "?" in str(self.userMessageText or "") or self._usuario_niega():
+            return False
+        hay_si = bool(set(palabras) & _SI_NUCLEO) or any(f in texto for f in _SI_FRASES)
+        return hay_si and set(palabras) <= (_SI_NUCLEO | _SI_RELLENO)
 
     def _usuario_niega(self):
         # Una duda en CUALQUIER parte de la frase («vale, no, espera») frena la creación.
@@ -601,6 +628,9 @@ class PedidoPiensoAgent:
         creados = prev.get("PedidosCreados")
         if isinstance(creados, list) and creados:
             model_parms["PedidosCreados"] = creados
+            # Y el pedido del que son (issue #43): si pide cambiarlo, se le ofrece ese.
+            if isinstance(prev.get("PedidoValidado"), dict):
+                model_parms["PedidoValidado"] = prev["PedidoValidado"]
 
         # Regla 10: salir en cualquier momento. El LLM a veces propone PP_EXIT ante un simple
         # «no» al resumen: eso es corregir, no salir (decisión de la PR #13, igual que en
@@ -637,6 +667,11 @@ class PedidoPiensoAgent:
         validado_prev = prev.get("PedidoValidado")
         if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict) and self._usuario_afirma():
             self._pasar_a_crear(copy.deepcopy(validado_prev), model_parms)
+            return
+        # Issue #43: pedido dividido a medias (algún trozo ya existe en Brain). Cambiarlo
+        # volvería a crear lo que ya está, así que solo se puede crear lo que falta o salir.
+        if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict) and self._ids_creados():
+            self._a_medias_sin_cambios(validado_prev, model_parms)
             return
 
         pedidos = model_parms["Pedido"]
@@ -713,17 +748,19 @@ class PedidoPiensoAgent:
             return
         model_parms["Pedido"] = [pedido]
 
-        # Regla 9: solo se crea si el usuario confirma el MISMO resumen que se le enseñó.
+        # Regla 9: solo se crea si el usuario confirma el MISMO resumen que se le enseñó, y
+        # eso ya se ha mirado arriba con _usuario_afirma(). Aquí NUNCA se crea: aunque el LLM
+        # diga PP_CREATE, «¿y cuándo llega el camión?» o «gracias» no son un «sí» (issue #41).
+        sin_respuesta = False
         if estado_prev == "PP_CONFIRM" and isinstance(validado_prev, dict):
             mismo = self._canon(pedido) == self._canon(validado_prev)
             if mismo and self._usuario_niega():
                 model_parms["Estado"] = "PP_CAPTURE"
                 self.set_message("Vale. ¿Qué quieres cambiar?", "Vale, ¿qué cambio?")
                 return
-            if mismo and estado_llm == "PP_CREATE" and not self._usuario_niega():
-                self._pasar_a_crear(copy.deepcopy(validado_prev), model_parms)
-                return
+            # Mismo pedido y ni «sí» ni «no»: se vuelve a enseñar el resumen (abajo).
             # Si cambió algo, se revalida abajo y se enseña un resumen nuevo.
+            sin_respuesta = mismo
 
         # Captura / corrección: validar y, si está bien, enseñar el resumen.
         # Los lotes ofrecidos eran de una granja concreta: si ha cambiado, no valen.
@@ -733,11 +770,19 @@ class PedidoPiensoAgent:
         pedido_ok = self._validar_y_preguntar(pedido, model_parms)
         if pedido_ok is None:
             return
+        # Issue #43: tras una consulta, otro pedido distinto del que se quedó a medias.
+        hechas = {c.get("Clave") for c in model_parms.get("PedidosCreados") or [] if isinstance(c, dict)}
+        if hechas and not hechas <= set(self._claves_trozos(self._trozos(pedido_ok))):
+            self._a_medias_sin_cambios(prev.get("PedidoValidado"), model_parms)
+            return
         model_parms["Pedido"] = [pedido_ok]
         model_parms["PedidoValidado"] = pedido_ok
         model_parms["Estado"] = "PP_CONFIRM"
         model_parms["Validado"] = "Si"
         texto, voz = self._resumen(pedido_ok)
+        if sin_respuesta:
+            texto = f"Aún no está creado. {texto}"
+            voz = f"Aún no lo he creado. {voz}"
         self.set_message(texto, voz, tarjetas.CONFIRMA)
 
     def _pasar_a_crear(self, pedido, model_parms):
@@ -750,6 +795,40 @@ class PedidoPiensoAgent:
         model_parms["Estado"] = "PP_CREATE"
         model_parms["Validado"] = "Si"
         self.accion = "create"
+
+    def _ids_creados(self):
+        """Ids de los trozos de un pedido dividido que ya existen en Brain (opcional 2)."""
+        prev = self._prev_parms()
+        cambio = prev.get("CambioAgente") if isinstance(prev.get("CambioAgente"), dict) else {}
+        for parms in (self.chatGPTResponse.get("ModelParms"), prev, cambio.get("parms")):
+            creados = parms.get("PedidosCreados") if isinstance(parms, dict) else None
+            ids = [c.get("PedidoId") for c in creados if isinstance(c, dict)
+                   and c.get("PedidoId") is not None] if isinstance(creados, list) else []
+            if ids:
+                return ids
+        return []
+
+    def _ya_creados(self, ids):
+        """«El pedido 31 ya está creado» / «Los pedidos 31 y 32 ya están creados»."""
+        if len(ids) == 1:
+            return f"El pedido {ids[0]} ya está creado"
+        return f"Los pedidos {self._lista(ids)} ya están creados"
+
+    def _a_medias_sin_cambios(self, original, model_parms):
+        """Pedido dividido a medias: no se deja cambiar (se repetirían los trozos ya creados).
+        Se vuelve al resumen del pedido original: «sí» crea lo que falta y «salir» sale."""
+        ya = self._ya_creados(self._ids_creados())
+        if not isinstance(original, dict):  # no debería pasar: siempre se guarda con el trozo
+            model_parms["Estado"] = "PP_CAPTURE"
+            self.set_message(f"{ya} y no se puede cambiar. Para dejarlo así, di salir.",
+                             f"{ya}. Di salir para dejarlo así.", tarjetas.ERROR)
+            return
+        model_parms["Pedido"] = [original]
+        model_parms["PedidoValidado"] = original
+        model_parms["Estado"] = "PP_CONFIRM"
+        model_parms["Validado"] = "Si"
+        self.set_message(f"{ya} y no se puede cambiar. ¿Creo lo que falta tal cual? Si no, di salir.",
+                         f"{ya}. ¿Creo lo que falta?", tarjetas.CONFIRMA)
 
     @staticmethod
     def _tiene_datos(pedido):
@@ -1187,7 +1266,14 @@ class PedidoPiensoAgent:
 
         if self.accion == "exit":
             previo = self._pedido_prev()
-            if previo and self._tiene_datos(previo):
+            ids = self._ids_creados()
+            if ids:
+                # Issue #43: un trozo de un pedido dividido ya existe en Brain. «No se ha pedido
+                # nada» sería mentira: el granjero tiene que saberlo.
+                ya = self._ya_creados(ids)
+                self.set_message(f"Salgo. Ojo: {ya[0].lower()}{ya[1:]}; el resto no.",
+                                 f"Salgo. {ya}.", tarjetas.INFO)
+            elif previo and self._tiene_datos(previo):
                 self.set_message("Pedido cancelado. No se ha pedido nada.",
                                  "Cancelado. No he pedido nada.", tarjetas.OK)
             else:  # no había ningún pedido empezado: «cancelado» no tiene sentido
@@ -1199,10 +1285,16 @@ class PedidoPiensoAgent:
             # Brain elige agente con el mensaje siguiente: hay que repetir la frase.
             inicio = ("Vale, dejo el pedido." if self._prev_parms().get("CambioAgente")
                       else "Esto es para pedidos de pienso.")
+            voz_inicio = ""
+            ids = self._ids_creados()
+            if ids:  # issue #43: igual que al salir
+                ya = self._ya_creados(ids)
+                inicio += f" Ojo: {ya[0].lower()}{ya[1:]}; el resto no."
+                voz_inicio = f"{ya}. "
             self.set_message(
                 f"{inicio} Dime otra vez lo del recordatorio y te atiende el agente de "
                 "recordatorios.",
-                "Dime otra vez lo del recordatorio.",
+                f"{voz_inicio}Dime otra vez lo del recordatorio.",
             )
             self.end_conversation()
             return
@@ -1297,6 +1389,11 @@ class PedidoPiensoAgent:
     def _clave_trozo(self, trozo):
         return json.dumps(self._canon(trozo), ensure_ascii=False)
 
+    def _claves_trozos(self, trozos):
+        # La posición va en la clave: dos trozos pueden ser iguales (60000 kg en un silo son
+        # 3 de 20000) y cada uno es un pedido distinto que hay que crear.
+        return [f"{n}/{len(trozos)} {self._clave_trozo(t)}" for n, t in enumerate(trozos, 1)]
+
     def _crear_trozos(self, trozos, model_parms):
         """Crea los trozos uno a uno. Los ya creados (PedidosCreados) no se repiten.
 
@@ -1306,10 +1403,7 @@ class PedidoPiensoAgent:
         creados = [c for c in model_parms.get("PedidosCreados") or [] if isinstance(c, dict)]
         hechos = {c.get("Clave"): c.get("PedidoId") for c in creados}
         ids = []
-        for numero, trozo in enumerate(trozos, 1):
-            # La posición va en la clave: dos trozos pueden ser iguales (60000 kg en un silo son
-            # 3 de 20000) y cada uno es un pedido distinto que hay que crear.
-            clave = f"{numero}/{len(trozos)} {self._clave_trozo(trozo)}"
+        for numero, (trozo, clave) in enumerate(zip(trozos, self._claves_trozos(trozos)), 1):
             if clave in hechos:
                 ids.append(hechos[clave])
                 continue

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantalla grande del reloj (F2-04)</title>
+<style>
+  :root { --fondo: #f4f4f1; --papel: #fff; --tinta: #1c1d1a; --gris: #5e625a; --linea: #dadbd4;
+          --verde: #178a4c; --rojo: #d32f2f; --ambar: #d98200; --azul: #0b7fb0; --amarillo: #ffd400; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 20px 60px; background: var(--fondo); color: var(--tinta);
+         font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 40px 0 10px; padding-top: 14px; border-top: 1px solid var(--linea); }
+  p, li { max-width: 820px; }
+  .sub { color: var(--gris); margin: 0 0 18px; }
+  code { background: #ebebe6; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  table { border-collapse: collapse; margin: 8px 0 4px; background: var(--papel); }
+  th, td { border: 1px solid var(--linea); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #ebebe6; font-weight: 600; }
+  .muestra { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+  .pantallas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(860px, 100%), 1fr)); gap: 22px; }
+  .pantalla { background: var(--papel); border: 1px solid var(--linea); border-radius: 10px; padding: 14px; }
+  .pantalla h3 { margin: 0 0 2px; font-size: 16px; }
+  .pantalla .cuando { color: var(--gris); font-size: 13px; margin: 0 0 10px; }
+  .par { display: flex; gap: 10px; align-items: flex-start; }
+  .par figure { margin: 0; flex: 1; text-align: center; }
+  .par figcaption { font-size: 12px; color: var(--gris); margin-bottom: 4px; }
+  .par img { width: 100%; max-width: 410px; height: auto; border: 1px solid var(--linea); border-radius: 18px;
+             image-rendering: pixelated; }
+  
+  .nota { font-size: 13px; margin: 10px 0 0; }
+  .prueba { display: inline-block; font-size: 12px; font-weight: 600; background: #e3f5ea; color: #0f5132;
+            border-radius: 4px; padding: 0 6px; margin-left: 4px; }
+  @media (max-width: 600px) { .pantallas { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Pantalla grande del reloj</h1>
+<p class="sub">Ficha F2-04 (Samuel). Rediseño de <code>watch_chatbot/watch_ui.cpp</code> y de las constantes <code>CHAT_*</code> de
+<code>watch_app.cpp</code>, pensado para gente mayor: leer la respuesta sin esfuerzo. Parte de la plantilla
+<a href="plantilla_inicial.html">plantilla_inicial.html</a>.</p>
+
+<p>Las capturas no son maquetas: salen del <code>watch_ui.cpp</code> de verdad, compilado en el PC con la biblioteca Arduino GFX
+del reloj (<code>python -X utf8 tools/capturas_reloj.py</code>). «Antes» es <code>main</code> del 29/11; «ahora», esta rama.
+Lo único que no muestran es cómo lo pinta el chip de la pantalla (brillo, esquinas): eso, con el reloj.</p>
+
+<h2>Las ideas</h2>
+<ul>
+  <li><b>No es un chat: una página por respuesta</b>, como en la plantilla. Cada pregunta con su respuesta ocupa
+    toda la pantalla, con el fondo del color de la etiqueta y todo centrado: «Has dicho» pequeño, icono grande y palabra,
+    la cifra grande (en <code>[CONFIRMA]</code> y <code>[OK]</code>), el texto y el recuadro de qué decir.
+    Deslizando hacia arriba aparece la respuesta anterior, también a pantalla completa.</li>
+  <li><b>Letra suave y grande: Atkinson Hyperlegible Bold</b>, que el Braille Institute hizo para gente con poca vista
+    (0 con punto, I y l distintas). Antes era la letra de píxeles 5×7 ampliada, que se veía a bloques. Lleva las tildes, la ñ
+    y «¿ ¡» dentro de la letra. Respuestas a 38 px (mayúsculas de 26 px) si la página cabe entera; si no, a 28 px.
+    Hora de la cabecera a 38 px, cifra grande a 72 px.</li>
+  <li><b>Una idea por pantalla.</b> Grabando, pensando, error, volumen, historial borrado y recordatorio ocupan todo el centro
+    con un icono grande, pocas palabras y el fondo del color del estado (rojo grabando, ámbar pensando, rojo claro error,
+    ámbar recordatorio). Se entiende de reojo, sin leer.</li>
+  <li><b>La barra de abajo siempre dice qué hacer ahora</b> en una frase corta y en letra 3: «Pulsa y suelta BOOT», «Pulsa BOOT y repite»…</li>
+  <li><b>Una respuesta que no cabe se enseña desde el principio</b> (antes se veía el final) y una flecha ▼ avisa de que hay más.
+    Se baja con el dedo, con el mismo scroll de antes.</li>
+  <li><b>Todo sale de la etiqueta y del formato, nunca de la frase.</b> La cifra grande es la mayor seguida de «kg» o, si no hay
+    kilos, la primera hora («09:00»). Si los agentes cambian sus textos, la pantalla sigue igual. Por eso no hay bloques de opciones
+    ni tabla de silos como en la plantilla: para sacarlos habría que leer frases concretas.</li>
+</ul>
+
+<h2>Páginas: qué pinta cada etiqueta</h2>
+<table>
+  <tr><th>Etiqueta del agente</th><th>Color de la página</th><th>Icono</th><th>Palabra</th><th>Cifra grande</th><th>Recuadro al final (solo en la última)</th></tr>
+  <tr><td><code>[INFO]</code></td><td><span class="muestra" style="background:var(--azul)"></span>azul</td><td>i</td><td>INFO</td><td>—</td><td>—</td></tr>
+  <tr><td><code>[ELIGE]</code></td><td><span class="muestra" style="background:var(--amarillo)"></span>amarillo</td><td>?</td><td>ELIGE</td><td>—</td><td>«Di cuál quieres»</td></tr>
+  <tr><td><code>[CONFIRMA]</code></td><td><span class="muestra" style="background:var(--amarillo)"></span>amarillo</td><td>?</td><td>BORRADOR</td><td>kilos o hora</td><td>«Di sí o qué cambias»</td></tr>
+  <tr><td><code>[OK]</code></td><td><span class="muestra" style="background:var(--verde)"></span>verde</td><td>✓</td><td>HECHO</td><td>kilos o hora</td><td>—</td></tr>
+  <tr><td><code>[ERROR]</code></td><td><span class="muestra" style="background:var(--rojo)"></span>rojo</td><td>✕</td><td>REVISA</td><td>—</td><td>—</td></tr>
+  <tr><td>sin etiqueta</td><td><span class="muestra" style="background:#e8f5ec"></span>verde claro</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+</table>
+<p class="nota">Las cifras siguen con el fondo amarillo de rotulador y los kilos con punto de miles («5.900 kg»), como antes.
+Las palabras no cambian, así que W01 se comprueba igual. En <code>[ERROR]</code> no hay cifra grande a propósito: «caben 9.000 kg y pides
+10.000 kg» pondría en grande la que está mal.</p>
+
+<h2>Pantallas</h2>
+<div class="pantallas">
+
+  <section class="pantalla">
+    <h3>Bienvenida</h3>
+    <p class="cuando">Sin conversación y en reposo (<code>showIdlePrompt</code>, historial vacío).</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/02_bienvenida.png" alt="Bienvenida antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/02_bienvenida.png" alt="Bienvenida ahora"></figure>
+    </div>
+    <p class="nota">Dos líneas en letra 4. Cómo hablar lo dice la barra; fuera «Mantener: volumen» (la pantalla de volumen ya lo explica).</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Grabando <span class="prueba">W06</span></h3>
+    <p class="cuando"><code>STATE_RECORDING</code>.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/03_grabando.png" alt="Grabando antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/03_grabando.png" alt="Grabando ahora"></figure>
+    </div>
+    <p class="nota">Todo el centro en rojo claro y los dos botones físicos como bloques: BOOT envía, PWR cancela.</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Pensando</h3>
+    <p class="cuando">Enviando el audio y esperando la respuesta.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/04_pensando.png" alt="Pensando antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/04_pensando.png" alt="Pensando ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta [INFO] <span class="prueba">W01</span></h3>
+    <p class="cuando">Respuesta que empieza por <code>[INFO]</code>. Si no cabe, se ve desde el principio con la flecha ▼.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/05_tarjeta_info.png" alt="INFO antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/05_tarjeta_info.png" alt="INFO ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta [ELIGE] <span class="prueba">W01</span></h3>
+    <p class="cuando">Varias opciones; nunca elige el reloj.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/06_tarjeta_elige.png" alt="ELIGE antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/06_tarjeta_elige.png" alt="ELIGE ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta [CONFIRMA] (borrador) <span class="prueba">W01</span></h3>
+    <p class="cuando">Resumen antes de crear.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/07_tarjeta_confirma.png" alt="CONFIRMA antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/07_tarjeta_confirma.png" alt="CONFIRMA ahora"></figure>
+    </div>
+    <p class="nota">El total en grande arriba y, al final, el recuadro «Di sí o qué cambias» (se ve al bajar).</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Confirmar un recordatorio <span class="prueba">W01</span></h3>
+    <p class="cuando"><code>[CONFIRMA]</code> sin kilos: la cifra grande es la hora (como la pantalla 10 de la plantilla).</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/28_confirma_recordatorio.png" alt="Confirmar recordatorio antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/28_confirma_recordatorio.png" alt="Confirmar recordatorio ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta [OK] <span class="prueba">W01</span></h3>
+    <p class="cuando">Creado o cancelado.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/08_tarjeta_ok.png" alt="OK antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/08_tarjeta_ok.png" alt="OK ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta [ERROR] <span class="prueba">W01</span></h3>
+    <p class="cuando">Rechazo con motivo y propuesta.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/09_tarjeta_error.png" alt="ERROR antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/09_tarjeta_error.png" alt="ERROR ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta sin etiqueta</h3>
+    <p class="cuando">Texto sin etiqueta o con una que el reloj no conoce: no se rompe nada.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/10_sin_etiqueta.png" alt="Sin etiqueta antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/10_sin_etiqueta.png" alt="Sin etiqueta ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta larga <span class="prueba">W02</span></h3>
+    <p class="cuando">Al llegar (izquierda) y tras bajar con el dedo hasta el final (derecha). Ambas «ahora».</p>
+    <div class="par">
+      <figure><figcaption>al llegar</figcaption><img src="capturas/11_respuesta_larga_inicio.png" alt="Respuesta larga al llegar"></figure>
+      <figure><figcaption>al final</figcaption><img src="capturas/12_respuesta_larga_final.png" alt="Respuesta larga al final"></figure>
+    </div>
+    <p class="nota">Antes se veía directamente el final (como la derecha) y había que subir para empezar a leer.</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Respuesta anterior</h3>
+    <p class="cuando">Desde la última respuesta, deslizando hacia arriba: la anterior aparece entera, en su página.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/27_pagina_anterior.png" alt="Historial antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/27_pagina_anterior.png" alt="Historial ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Listados (granjas, silos, programa, recordatorios)</h3>
+    <p class="cuando">Como las pantallas 13 y 14 de la plantilla: banda de color con el título y una fila por elemento.
+      Se reconoce por el formato de los agentes, no por la frase: «Título: uno; dos; tres» o «Título:» y un elemento por línea.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/29_lista_granjas.png" alt="Lista de granjas antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/29_lista_granjas.png" alt="Lista de granjas ahora"></figure>
+    </div>
+    <p class="nota">Si no cabe, se desliza (<a href="capturas/30_lista_granjas_final.png">al final</a>).
+      Silos: <a href="capturas/31_lista_silos.png">captura</a>. Recordatorios: «Respuesta larga».
+      Sin las etiquetas E/M de la plantilla: el agente no envía si cada granja es de engorde o de madres.</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Hablando <span class="prueba">W04</span></h3>
+    <p class="cuando">Reproduciendo la voz de la respuesta. PWR la para y el texto se queda.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/13_hablando.png" alt="Hablando antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/13_hablando.png" alt="Hablando ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Alarma de recordatorio <span class="prueba">W07</span></h3>
+    <p class="cuando"><code>reminderOverlay.visible</code>. PWR la cierra y deja de sonar.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/14_recordatorio.png" alt="Recordatorio antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/14_recordatorio.png" alt="Recordatorio ahora"></figure>
+    </div>
+    <p class="nota">Ahora tapa toda la pantalla (también cabecera y barra), hora en tamaño 7, texto en 4 y «PWR: parar» en grande.
+      Sin texto pone «Alarma» (<a href="capturas/15_recordatorio_sin_texto.png">captura</a>).</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Error</h3>
+    <p class="cuando">Mensaje en rojo del firmware («WiFi no conectada», «Sin respuesta», HTTP…).</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/16_error.png" alt="Error antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/16_error.png" alt="Error ahora"></figure>
+    </div>
+    <p class="nota">El detalle sale sin «· BOOT reintenta» (<a href="capturas/17_error_audio.png">captura</a>): qué hacer lo dice la barra.
+      Si BOOT se suelta enseguida: «Muy corto» (<a href="capturas/18_audio_corto.png">captura</a>).</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Volumen <span class="prueba">W05</span></h3>
+    <p class="cuando">Mantener BOOT (sube) o PWR (baja) en reposo. Mientras habla, el volumen sale solo en la barra.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/19_volumen.png" alt="Volumen antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/19_volumen.png" alt="Volumen ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Aviso al borrar el historial <span class="prueba">W03</span></h3>
+    <p class="cuando">BOOT + PWR a la vez. La conversación sigue abierta en Brain.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/20_historial_borrado.png" alt="Historial borrado antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/20_historial_borrado.png" alt="Historial borrado ahora"></figure>
+    </div>
+  </section>
+
+  <section class="pantalla">
+    <h3>Reloj en reposo y batería <span class="prueba">W08</span></h3>
+    <p class="cuando">Cabecera (se redibuja cada minuto). Con 20 % o menos, el % en rojo. Abajo, un aviso amarillo del firmware.</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/21_bateria_baja_y_aviso.png" alt="Batería baja antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/21_bateria_baja_y_aviso.png" alt="Batería baja ahora"></figure>
+    </div>
+    <p class="nota">Atenuar y apagar la pantalla es de <code>watch_hardware.cpp</code> (no se toca): al despertar, el chat sigue igual.</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>Arranque y conexión</h3>
+    <p class="cuando"><code>showMessage</code>: «Iniciando», «Conectando WiFi», «WiFi OK», «Error WiFi».</p>
+    <div class="par">
+      <figure><figcaption>antes</figcaption><img src="capturas/antes/22_conectando_wifi.png" alt="Conectando antes"></figure>
+      <figure><figcaption>ahora</figcaption><img src="capturas/22_conectando_wifi.png" alt="Conectando ahora"></figure>
+    </div>
+    <p class="nota">Icono según el color: puntos (esperando), ✓ (<a href="capturas/23_wifi_ok.png">WiFi OK</a>),
+      ✕ (<a href="capturas/24_error_wifi.png">Error WiFi</a>). <a href="capturas/01_iniciando.png">Iniciando</a>.</p>
+  </section>
+
+  <section class="pantalla">
+    <h3>WiFi: redes y clave</h3>
+    <p class="cuando">Modo WiFi (táctil). Mismo tema claro; filas, teclas y botones en el mismo sitio que antes.</p>
+    <div class="par">
+      <figure><figcaption>redes</figcaption><img src="capturas/25_wifi_redes.png" alt="Redes WiFi ahora"></figure>
+      <figure><figcaption>clave</figcaption><img src="capturas/26_wifi_clave.png" alt="Clave WiFi ahora"></figure>
+    </div>
+    <p class="nota">Las zonas de toque las calcula <code>handleWifiUiTouch</code> con <code>WIFI_*</code>, que no se pueden cambiar:
+      solo cambia cómo se pinta. Barras de cobertura en vez de dBm.
+      Antes: <a href="capturas/antes/25_wifi_redes.png">redes</a>, <a href="capturas/antes/26_wifi_clave.png">clave</a>.</p>
+  </section>
+
+</div>
+
+<h2>Qué se ha cambiado y qué no</h2>
+<table>
+  <tr><th>Constante (<code>watch_app.cpp</code>)</th><th>Antes</th><th>Ahora</th></tr>
+  <tr><td><code>CHAT_LINE_HEIGHT</code></td><td>28</td><td>46 (interlineado de la letra de 38 px)</td></tr>
+  <tr><td><code>CHAT_SPLIT_MAX_LINES</code></td><td>28</td><td>40 (líneas como mucho por respuesta)</td></tr>
+  <tr><td><code>CHAT_AREA_TOP</code></td><td>56</td><td>60</td></tr>
+  <tr><td><code>CHAT_BUBBLE_SIDE_MARGIN</code></td><td>14</td><td>8 (margen del texto de la página)</td></tr>
+</table>
+<ul>
+  <li>Solo se ha tocado <code>watch_ui.cpp</code> y esas constantes <code>CHAT_*</code>. Nada de <code>watch_hardware.cpp</code>, táctil, audio ni red.
+    La letra va dentro de <code>watch_ui.cpp</code> (al final, unos 17 KB), generada con <code>python -X utf8 tools/fuente_reloj.py</code>
+    a partir de <code>tools/fuente_reloj/</code> (con su licencia SIL OFL).</li>
+  <li>El paso del scroll sin arrastre sigue siendo una línea (<code>CHAT_SCROLL_STEP_PX = CHAT_LINE_HEIGHT</code>).</li>
+  <li>Las pantallas grandes se eligen por el estado del reloj y por los textos fijos que pone el propio firmware
+    («Volumen», «Audio corto», «Reproduciendo»…), no por lo que diga un agente.</li>
+  <li>Mientras el dedo arrastra el chat se ve siempre el chat, aunque haya un error en la barra.</li>
+</ul>
+</main>
+</body>
+</html>

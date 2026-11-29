@@ -26,12 +26,10 @@ class PedidosCreadosSeRecuerdanTest(unittest.TestCase):
         brain, r = self.a_medias()
         validado = r["agent_state"]["ModelParms"]["PedidoValidado"]  # lo que el LLM devolvería
         r = self.turno(brain, "no", "PP_CAPTURE", validado, r["agent_state"])
-        self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "PP_CAPTURE")
-        self.assertEqual([c["PedidoId"] for c in r["agent_state"]["ModelParms"]["PedidosCreados"]], [31])
-
-        r = self.turno(brain, "vale, ese mismo", "PP_CONFIRM", validado, r["agent_state"])
+        # Issue #43: a medias no se deja cambiar; se sigue en el resumen del pedido de antes.
         self.assertEqual(r["agent_state"]["ModelParms"]["Estado"], "PP_CONFIRM")
-        self.assertTrue(r["reply"].startswith("[CONFIRMA] Ya está creado el pedido 31."), r["reply"])
+        self.assertIn("El pedido 31 ya está creado y no se puede cambiar.", r["reply"])
+        self.assertEqual([c["PedidoId"] for c in r["agent_state"]["ModelParms"]["PedidosCreados"]], [31])
 
         r = self.confirmar(brain, r)
         self.assertEqual([c["pedido_id"] for c in brain.creados], [31, 32])  # el 31 no se repite
