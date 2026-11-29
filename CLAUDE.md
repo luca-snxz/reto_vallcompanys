@@ -195,7 +195,8 @@ Para entender el proyecto entero (reglas con su código, opcionales, extras, pre
 La organización pide entregar la **URL de un repositorio público** (un fork de la plantilla).
 **Decidido:** al final se crea un fork público de la plantilla, se sube allí todo el trabajo
 de `main` y se entrega esa URL. Antes de subir, comprobar que `config.py` no lleva URL ni
-token de ngrok. Detalle en `docs/DECISIONS.md`.
+token de ngrok. Detalle en `docs/DECISIONS.md`. El fork **no** lleva los checkpoints de
+Entire: antes de subir, `entire configure --local --skip-push-sessions` (`docs/ENTIRE.md`).
 
 ---
 
@@ -223,6 +224,8 @@ pregúntaselo antes de tocar nada. A partir de ahí trabajas en **su rama person
 
 ### Al empezar cada sesión
 1. `git fetch origin`, cámbiate a la rama personal (`git checkout <rama>`) y ponla al día con `main` (`git merge origin/main`).
+   Si al abrir la sesión sale «Entire CLI is enabled but not installed», instala Entire en ese
+   PC siguiendo `docs/ENTIRE.md` (guarda las sesiones de Claude junto a los commits).
 2. Lee `docs/log/<tu-usuario>.md` (tu memoria), `docs/tareas/COMUN.md`, `docs/tareas/FASE2.md`
    y lo nuevo de `docs/decisiones/` (lo antiguo está en `docs/DECISIONS.md`).
 3. Haz lo que te pida la persona. Si va a cambiar archivos que según `FASE2.md` está cambiando
@@ -252,7 +255,8 @@ Son reglas de la organización o cosas que rompen el proyecto si se saltan:
   lo arranca se queda con él). Para cambiar de PC principal, el anterior para su servidor primero
   (`docs/SERVIDOR.md`).
   Los demás prueban con `tools/chat.py` y `tools/escenarios.py`.
-- Nunca a GitHub: `.env`, la URL o el token de ngrok, `registros/`, claves.
+- Nunca a GitHub: `.env`, la URL o el token de ngrok, `registros/`, claves. Entire sube la
+  conversación con Claude al repo (privado): no pegues tokens ni contraseñas en el chat.
 - El LLM propone y el código decide: nada se crea ni se cancela sin un «sí» al resumen.
 
 ### Al terminar cada sesión (obligatorio)
