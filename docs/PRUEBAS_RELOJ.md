@@ -137,6 +137,7 @@ etapas, códigos de pienso, silos) y qué se le puede pedir a cada granja: `docs
 | R28 | **«salir»** | «Avísame cuando pasa el del gas mañana a las 10» | Lo toma como recordatorio nuevo (no como mover) y pregunta mañana o tarde. |
 | R29 | seguir, **sin salir** (R28 dejó uno a medias) | «Quiero pedir 5000 kilos de pienso» → «Sí» | «Tienes un recordatorio a medias. ¿Lo dejo?». Con «sí», cierra y pide repetirlo (va a PedidoPienso). Si dices «salir» antes, Brain manda la frase a PedidoPienso directamente y no se prueba esto. |
 | R30 | nada | «Recuérdame regar mañana a las 5» → «Quiero pedir pienso» → «No hace falta» | Pregunta mañana o tarde; después «¿Lo dejo?»; después sigue con el recordatorio. |
+| R31 | **«salir»** | «¿Qué recordatorios tengo?» → «¿Qué tiempo hará mañana?» | Lista los pendientes; después dice que solo crea o consulta recordatorios. **No** pregunta «¿A qué hora?» ni crea nada (F2-15). La primera frase es de recordatorios para que Brain elija este agente. |
 
 ## E. El reloj (pantalla y botones)
 
