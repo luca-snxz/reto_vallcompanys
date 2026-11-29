@@ -153,11 +153,14 @@ ESCENARIOS = [
     # --- Control: un pedido y un recordatorio que salen bien (comprueba el banco) ---
     {"id": "OK1", "agente": PP, "crea": 1, "turnos": [
         (RESUMEN_G1, {"estado": "PP_CONFIRM", "contiene": ["almendros"]}),
-        ("Sí", {"cierra": True}),
+        # Tras crear no se cierra (docs/decisiones/2026-11-29-no-cerrar-tras-crear.md).
+        ("Sí", {"cierra": False, "estado": "PP_WAITING_REQUEST", "contiene": ["creado", "algo mas"]}),
+        ("Salir", {"cierra": True, "contiene": ["creado"]}),
     ]},
     {"id": "OK2", "agente": REM, "crea": 1, "turnos": [
         ("Recuérdame regar pasado mañana a las 9 de la mañana", {"estado": "REM_CONFIRM"}),
-        ("Sí", {"cierra": True}),
+        ("Sí", {"cierra": False, "estado": "REM_WAITING_REQUEST", "contiene": ["creado", "algo mas"]}),
+        ("Salir", {"cierra": True}),
     ]},
 
     # --- A. Otro agente o fuera de tema (PedidoPienso) ---
