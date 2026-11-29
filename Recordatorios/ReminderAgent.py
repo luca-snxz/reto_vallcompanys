@@ -1091,8 +1091,16 @@ class ReminderAgent:
         - Respuesta a «¿de la mañana o de la tarde?» («de la mañana»): no es un día.
         - «El lunes» vale si el LLM ya ha puesto un lunes de las dos próximas semanas («el lunes
           que viene» puede ser este o el otro); si no, el próximo lunes (hoy no cuenta).
+        - Sin recordatorio en marcha (F2-15) no se toca: es una pregunta fuera de tema.
         """
         if self.prev_parms().get("PendienteHora") and fechas.es_solo_franja(texto):
+            return
+        # F2-15: sin recordatorio en marcha, un día dicho no pide nada («¿Qué tiempo hará
+        # mañana?»). El LLM ya lo deja vacío; poner aquí la fecha hacía preguntar «¿A qué hora?».
+        # En marcha = el LLM ha sacado algún dato, o el agente acaba de preguntar algo.
+        en_marcha = any(reminder.get(k) for k in ("Fecha", "Hora", "Texto")) or str(
+            self.prev_parms().get("Estado") or "") in ("REM_CAPTURE", "REM_CONFIRM")
+        if not en_marcha:
             return
         hoy = self.ahora().date()
         dicho = fechas.dia_nombrado(self.quitar_aviso(reminder, texto), hoy)
