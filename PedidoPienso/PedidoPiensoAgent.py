@@ -1061,6 +1061,46 @@ class PedidoPiensoAgent:
             )
         raise _PedidoNoListo(pregunta_ninguno, pregunta_ninguno, tarjeta=tarjetas.ERROR)
 
+    def _granja_dudosa_en_la_frase(self, codigo, granja_texto):
+        """Regla 7: la granja tiene que ser fiable en lo que dijo el usuario, no solo en el trozo
+        que el LLM ha recortado.
+
+        Banco C2 (F2-10): «5000 kilos de CC-31 para 34.300 germans jakesa colomé cb número 2».
+        Si el LLM deja la frase entera en Granja, el matching duda y pregunta; si recorta
+        «número 2» (o «2»), salía la 0002 sin preguntar. Unas veces sí y otras no, según el LLM.
+
+        Ahora, en el primer mensaje del pedido, un número suelto solo vale como granja si la
+        frase dice «granja» o algo del nombre o la localidad de esa granja. Si no, se pregunta
+        «¿Qué granja: 0002 - El Robledal?», como cuando el LLM deja la frase entera.
+
+        No se mira si ya había pedido en curso: entonces el número suele ser la respuesta a
+        «¿Para qué granja es?» o la granja que el LLM copia del mensaje anterior.
+        """
+        if not codigo or self._pendiente_prev and self._pendiente_prev.get("campo") == "Granja":
+            return
+        previo = self._pedido_prev()
+        if previo and (previo.get("Granja") or previo.get("Lineas")):
+            return
+        palabras = set(_matching._tokens(self.userMessageText))
+        if palabras & {"granja", "granjas", "granges"}:
+            return
+        # Solo si ese número está suelto en la frase (no «silo 1», «5000 kilos» ni «CC-21»).
+        # Si el número no aparece, la granja viene de otro sitio y esto no puede juzgarla.
+        numeros, _ = _matching._numeros_de_granja(self.userMessageText)
+        if not codigo.isdigit() or int(codigo) not in numeros:
+            return
+        farm = next((f for f in self._farms() if str(f.get("Granja")) == codigo), {})
+        nombre = set(_matching._tokens(f"{farm.get('Nombre', '')} {farm.get('Localidad', '')}"))
+        if palabras & {p for p in nombre if len(p) > 3}:  # «olivos», «robledal», no «el» ni «los»
+            return
+        self._log("granja %s del LLM por un número suelto en %r: se pregunta", codigo, self.userMessageText)
+        texto = f"{codigo} - {farm.get('Nombre', '')}".strip(" -")
+        raise _PedidoNoListo(
+            f"¿Qué granja: {texto}?",
+            "¿Qué granja? Dímela otra vez.",
+            pendiente={"campo": "Granja", "candidatos": [{"valor": codigo, "texto": texto}]},
+        )
+
     def _preparar_pedido(self, pedido):
         """Pasa los textos dichos por el usuario a códigos oficiales y comprueba que no falte nada.
 
@@ -1080,6 +1120,7 @@ class PedidoPiensoAgent:
                 raise
             pedido["Granja"] = ""
             raise self._granja_no_encontrada(granja_texto)
+        self._granja_dudosa_en_la_frase(pedido["Granja"], granja_texto)
 
         # Regla 4: el lote es de una granja. Si la granja ha cambiado y el lote es el que se
         # arrastra del mensaje anterior, se olvida: si no, la 0002 (dos lotes activos) se

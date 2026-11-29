@@ -368,6 +368,34 @@ class MensajeDeGranjaCuadraConLaValidacionTest(unittest.TestCase):
         self.assertIn("caben 30799)", texto)  # 30800 - 1; con coma flotante salía 30798
 
 
+class GranjaPorNumeroSueltoTest(unittest.TestCase):
+    """Banco C2: el resultado no puede depender de cómo recorte la frase el LLM (regla 7)."""
+
+    FRASE = "5000 kilos de CC-31 para 34.300 germans jakesa colomé cb número 2"
+
+    def test_cualquier_recorte_del_llm_pregunta(self):
+        for granja, silo in (("2", "34.300"), ("número 2", "34.300"), ("0002", "34.300"),
+                             ("2", ""), (self.FRASE, "")):
+            with self.subTest(granja=granja, silo=silo):
+                brain = BrainDatos()
+                r = turno(brain, self.FRASE, "PP_CAPTURE", [pedido(granja, [("CC-31", silo, 5000)])])
+                self.assertIn("¿Qué granja", r["reply"])
+                self.assertNotEqual(estado(r), "PP_CONFIRM")
+
+    def test_contestar_la_granja_sigue(self):
+        brain = BrainDatos()
+        r = turno(brain, self.FRASE, "PP_CAPTURE", [pedido("2", [("CC-31", "34.300", 5000)])])
+        p = [pedido("granja 2", [("CC-31", "34.300", 5000)])]
+        r = turno(brain, "sí, la granja 2", "PP_CAPTURE", p, r["agent_state"])
+        self.assertEqual(r["agent_state"]["ModelParms"]["Pedido"][0]["Granja"], "0002", r["reply"])
+        self.assertNotIn("¿Qué granja", r["reply"])
+
+    def test_con_la_palabra_granja_no_pregunta(self):
+        r = turno(BrainDatos(), "5000 kilos de CC-31 en el silo 1 de la granja 2", "PP_CAPTURE",
+                  [pedido("2", [("CC-31", "1", 5000)])])
+        self.assertNotIn("¿Qué granja", r["reply"])
+
+
 class UltimaEtapaYGranjaInexistenteTest(unittest.TestCase):
     """Casos que la foto de Brain no trae con lote activo: se prueban con una copia retocada."""
 
