@@ -48,7 +48,7 @@ class ConfigTest(unittest.TestCase):
 
 
 class NgrokTest(unittest.TestCase):
-    # Lo que devolvió la API de ngrok en el PC de Samuel (29/11), con otro túnel añadido.
+    # Como lo devolvió la API de ngrok en el PC de Samuel (29/11), con la URL cambiada y otro túnel.
     TUNELES = {"tunnels": [
         {"public_url": "https://otro.ngrok-free.dev", "config": {"addr": "http://localhost:8080"}},
         {"public_url": "https://xxx-yyy-zzz.ngrok-free.dev",
@@ -66,6 +66,86 @@ class NgrokTest(unittest.TestCase):
                  'addr=http://localhost:5000 url=https://xxx-yyy-zzz.ngrok-free.dev')
         self.assertEqual(servidor.url_de_log(linea), "https://xxx-yyy-zzz.ngrok-free.dev")
         self.assertIsNone(servidor.url_de_log('t=… lvl=info msg="open config file" err=<nil>'))
+
+
+class DominioFijoTest(unittest.TestCase):
+    """NGROK_DOMAIN (variable de entorno o .env): la URL no cambia entre arranques ni entre PCs de
+    la misma cuenta, y un .ngrok-free.dev no cae en el cortafuegos que corta *.ngrok-free.app."""
+
+    def test_de_donde_sale(self):
+        self.assertEqual(servidor.dominio_ngrok({}, {}), "")
+        self.assertEqual(servidor.dominio_ngrok({}, {"NGROK_DOMAIN": "abc.ngrok-free.dev"}), "abc.ngrok-free.dev")
+        # La variable de entorno manda sobre el .env.
+        self.assertEqual(servidor.dominio_ngrok({"NGROK_DOMAIN": "env.ngrok-free.dev"},
+                                                {"NGROK_DOMAIN": "archivo.ngrok-free.dev"}), "env.ngrok-free.dev")
+
+    def test_se_limpia(self):
+        for escrito in ("https://abc.ngrok-free.dev", "abc.ngrok-free.dev/", "https://abc.ngrok-free.dev/agent",
+                        "  abc.ngrok-free.dev  "):
+            with self.subTest(escrito=escrito):
+                self.assertEqual(servidor.dominio_ngrok({}, {"NGROK_DOMAIN": escrito}), "abc.ngrok-free.dev")
+
+    def test_leer_env(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = Path(carpeta) / ".env"
+            ruta.write_text('# comentario\nTELEGRAM_CHAT_ID=1\nNGROK_DOMAIN="abc.ngrok-free.dev"\n', encoding="utf-8")
+            self.assertEqual(servidor.leer_env(ruta)["NGROK_DOMAIN"], "abc.ngrok-free.dev")
+            self.assertEqual(servidor.leer_env(Path(carpeta) / "no-existe"), {})
+
+    def test_orden_de_ngrok(self):
+        self.assertEqual(servidor.orden_ngrok("ngrok", 5000),
+                         ["ngrok", "http", "5000", "--log=stdout", "--log-format=logfmt"])
+        self.assertIn("--url=https://abc.ngrok-free.dev", servidor.orden_ngrok("ngrok", 5000, "abc.ngrok-free.dev"))
+
+
+class RedYBrainTest(unittest.TestCase):
+    def test_pagina_del_cortafuegos(self):
+        # Lo que devolvió la red de la HackEPS el 29/11 por http a la URL de ngrok.
+        self.assertTrue(servidor.parece_cortafuegos("<title>\n Application Control Violation\n </title>"))
+        self.assertFalse(servidor.parece_cortafuegos('{"reply": "No he recibido texto"}'))
+        self.assertFalse(servidor.parece_cortafuegos(""))
+
+    def test_brain_contesta(self):
+        self.assertFalse(servidor.brain_contesta(502))  # su pasarela de Azure cuando cae
+        self.assertFalse(servidor.brain_contesta(None))
+        self.assertTrue(servidor.brain_contesta(200))
+        self.assertTrue(servidor.brain_contesta(404))  # contesta: está vivo
+
+
+class RegistroTest(unittest.TestCase):
+    def test_reintenta_hasta_el_primer_exito_y_para(self):
+        respuestas = iter([(False, "502 Bad Gateway"), (False, "502 Bad Gateway"), (True, "{}")])
+        llamadas, avisos, esperas = [], [], []
+
+        def registrar():
+            llamadas.append(1)
+            return next(respuestas)
+
+        ok = servidor.registrar_hasta_conseguirlo(registrar, avisar=avisos.append, dormir=esperas.append)
+        self.assertTrue(ok)
+        self.assertEqual(len(llamadas), 3)  # y ni una más: un PC viejo no debe robar el reloj
+        self.assertEqual(esperas, [servidor.ESPERA_REGISTRO] * 2)
+        self.assertEqual(len(avisos), 2)  # un aviso al fallar la primera vez y otro al conseguirlo
+        self.assertIn("intento 3", avisos[-1])
+
+    def test_no_molesta_a_app_py_mientras_brain_este_caido(self):
+        llamadas = []
+        registrar = lambda puerto: llamadas.append(puerto) or (True, "{}")  # noqa: E731
+        ok, detalle = servidor.registrar_si_brain_contesta("https://brain", 5000, codigo=lambda _: 502,
+                                                           registrar=registrar)
+        self.assertFalse(ok)
+        self.assertIn("502", detalle)
+        self.assertEqual(llamadas, [])
+        ok, _ = servidor.registrar_si_brain_contesta("https://brain", 5000, codigo=lambda _: 200,
+                                                     registrar=registrar)
+        self.assertTrue(ok)
+        self.assertEqual(llamadas, [5000])
+
+    def test_para_si_app_py_se_cierra(self):
+        ok = servidor.registrar_hasta_conseguirlo(lambda: (False, "x"), avisar=lambda _: None,
+                                                  dormir=lambda _: None, parar=iter([False, True]).__next__)
+        self.assertFalse(ok)
 
 
 class PythonTest(unittest.TestCase):

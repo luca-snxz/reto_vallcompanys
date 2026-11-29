@@ -1,8 +1,9 @@
 import copy
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from PedidoPienso import ruido_voz  # ruido que la transcripción convierte en frases; «gracias» suelto
+from PedidoPienso import bucles  # la misma respuesta dos veces seguidas: se orienta (F2-13)
 from PedidoPienso import tarjetas  # [INFO] [ELIGE] [CONFIRMA] [OK] [ERROR] (investigación UX)
 from Recordatorios import consultas, fechas
 from PedidoPienso import historial  # registro local de cada mensaje y copia en Telegram (PedidoPienso/historial.py)
@@ -22,8 +23,10 @@ RE_SALIR = re.compile(
     r"(?:salir|sal|salgo|terminar|termina|terminamos|acabar|adios|hasta luego|fin|"
     r"cancelar|cancela|cancelalo|olvidalo|dejalo|nada|nada mas|ya esta|volver|atras|"
     r"sortir|surt|prou|deixa ho|"
+    # F2-13: faltaban estas (y en catalán «ja està», «adéu»).
+    r"ja esta|adeu|fins despres|fins aviat|me voy|dejalo estar|acabamos|salut|"
     r"salud)"  # «salir» mal transcrito por Brain (prueba real del 29/11); solo como frase entera
-    r"(?: por favor| del agente| de aqui| de recordatorios)*$"
+    r"(?: por favor| del agente| de aqui| de recordatorios| gracias| muchas gracias)*$"
 )
 RE_SI = re.compile(
     r"^(?:(?:pues|bueno|y|ah) )?"
@@ -31,7 +34,19 @@ RE_SI = re.compile(
     r"de acuerdo|perfecto|hazlo|crealo|creala|venga|claro|exacto|eso es|dale|bien|"
     r"ponlo|ponla|ponmelo|ponmela|por supuesto|genial|estupendo|afirmativo|"
     r"me parece bien|esta bien|igualmente|"
-    r"d acord|endavant|vinga|perfecte|correcte|fes ho)\b"
+    r"d acord|endavant|vinga|perfecte|correcte|fes ho|"
+    r"confirma|confirmalo|confirmala|sip|clar)\b"  # F2-13: «confírmalo» no creaba
+)
+# F2-13: palabras de salir que nunca son un «sí» («vale, salir» creaba o cancelaba si el LLM no
+# proponía REM_EXIT). Sin «cancela»: «vale, cancela» a «¿Cancelo el #12?» sí es cancelarlo.
+RE_SALIR_NO_SI = re.compile(
+    r"\b(?:salir|sal|salgo|sortir|surt|terminar|termina|adios|adeu|hasta luego|me voy|"
+    r"dejalo|dejala|olvidalo|olvidala|deixa ho|prou)\b"
+)
+# F2-13: con estas, «quiero pedir pienso» deja el recordatorio a medias sin preguntar «¿Lo dejo?»
+# («déjalo, quiero pedir pienso»). «sal» no está: «recuérdame echar sal» es la sal.
+RE_DEJA = re.compile(
+    r"\b(?:salir|sortir|terminar|dejalo|dejala|olvidalo|olvidala|deixa ho|cancela|cancelalo|cancelala)\b"
 )
 RE_NO = re.compile(r"^(?:no|nop|negativo|incorrecto|mal)\b")
 # Palabras de salir dentro de una frase más larga («no, quiero salir»).
@@ -65,7 +80,12 @@ RE_ESTE_RECORDATORIO = re.compile(
 RE_CONSULTA = re.compile(
     r"^(?:y |oye |dime |a ver )*(?:"
     r"(?:que|cuales|cuantos|cuantas)(?: recordatorios| alarmas| avisos)? (?:tengo|hay)|"
-    r"tengo (?:algo|algun|alguna|recordatorios|alarmas|avisos)"
+    r"tengo (?:algo|algun|alguna|recordatorios|alarmas|avisos)|"
+    # F2-13: «lista mis alarmas», «muéstrame los recordatorios», «dime mis recordatorios de
+    # mañana»: antes dependía del LLM (con REM_WAITING_REQUEST contestaba «Dime qué
+    # recordatorio quieres crear»).
+    r"(?:lista(?:me)?|muestra(?:me)?|ensena(?:me)?|lee(?:me)?|repasa(?:me)?|dime|di|mira)"
+    r"(?: todos| todas)? (?:mis|los|las) (?:recordatorios|alarmas|avisos)"
     r")\b"
 )
 # Pedir que se cree algo: con esto no es una consulta («tengo algo mañana a las 9,
@@ -79,7 +99,12 @@ RE_CREAR = re.compile(
 # (GUIA_PARTICIPANTES.md, «Conversación y cambio de agente»): si no se cierra, el granjero que
 # pide pienso se queda atrapado aquí. Lo decide el código con palabras clave, no el LLM.
 # «grajas»: así escribió la voz «granjas» en el reloj (29/11, «Dime cuántas grajas tengo»).
-RE_OTRO_AGENTE = re.compile(r"\b(?:piensos?|kilos de|granjas?|grajas?|silos?)\b")
+# F2-13: «¿Qué piensas hay?» (así escribió la voz «¿qué piensos hay?», registro de Luca 01:08),
+# «hacer un pedido» y en catalán «pinso», «sitja», «quilos de». «¿Qué piensas?» a secas no.
+RE_OTRO_AGENTE = re.compile(
+    r"\b(?:piensos?|kilos de|granjas?|grajas?|silos?|pinsos?|sitjas?|sitges|quilos de"
+    r"|piensas (?:hay|ahi|tienes|tengo|tiene|puedo)|(?:hacer|haz|hazme) un pedido)\b"
+)
 # Con estas palabras sí es un recordatorio aunque hable de pienso («recuérdame pedir pienso
 # mañana»). Mismas palabras que usa PedidoPienso para mandar al granjero aquí.
 RE_ES_RECORDATORIO = re.compile(
@@ -140,8 +165,11 @@ RE_MOVER_ID = re.compile(
 # 29/11: «Ninguno.» volvía a enseñar la lista).
 RE_NINGUNO = re.compile(
     r"^(?:pues |no,? )?(?:ninguno|ninguna|ningun|ni uno|nada|no)"
-    r"(?: de (?:los|las) dos| de ellos| de ellas)?(?: por favor| gracias)?$"
+    r"(?: de (?:los|las) dos| de ellos| de ellas| de esos| de estos| de esas| de estas)?"
+    r"(?: por favor| gracias)?$"
 )
+# Respuesta a «¿Cancelo el #12?» que pide otro sin decir cuál: «no, el otro», «la otra».
+RE_EL_OTRO = re.compile(r"\b(?:el|la|lo) otr[oa]\b|\botr[oa] (?:recordatorio|alarma|aviso)\b")
 # Respuesta a «¿Cuál cancelo?»: «el 12», «12», «el número 12».
 RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # Dudas en cualquier parte del mensaje: «vale, no, espera», «ok mejor no», «sí... para».
@@ -149,7 +177,7 @@ RE_SOLO_NUMERO = re.compile(r"^(?:el |la )?(?:numero |recordatorio )?#?(\d+)$")
 # para mañana» es una preposición y frenaba la creación (auditoría).
 RE_DUDA = re.compile(
     r"\b(?:no|espera|esperate|para(?=\s*$|\s+(?:para|ya|espera|no)\b)|un momento|un segundo|"
-    r"todavia|aun no|mejor no|"
+    r"todavia|aun no|mejor no|ni hablar|de ninguna manera|nanai|"
     r"cambia|cambialo|cambiar|corrige|olvida)\b"
 )
 
@@ -187,11 +215,16 @@ class ReminderAgent:
         self.delete_conversation_requested = False
         self.cancelar_id = ""             # id que se quiere cancelar en este mensaje
         self.cancelar_confirmado = False  # True solo tras «sí» a «¿Cancelo el #N?»
+        self.id_del_llm = ""              # ReminderId que propuso el LLM (F2-13: solo vale si se dice)
+        self.cancelar_excluir = ""        # «no, el otro»: el que se preguntó y no es (F2-13)
         self._tarjeta = None              # tarjeta del reloj para este mensaje (tarjetas.py)
         self._llm_original = None         # lo que propuso el LLM, antes de corregirlo (historial)
         self.prefijo = ""               # «No te he entendido.» delante del resumen (R6)
         self.repetir_tal_cual = False     # resumen restaurado: no se vuelve a avisar de duplicados
         self.mover = None                 # qué hacer en processResponse para mover uno (funcionalidad 3)
+        # Lo último que dijo el reloj, antes de que cambio_de_agente toque prevState (bucles, F2-13).
+        self.texto_anterior = (str(self.prevState.get("Message_text") or "")
+                               if isinstance(self.payload.get("previous_state"), dict) else "")
 
     def end_conversation(self):
         """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
@@ -273,10 +306,25 @@ class ReminderAgent:
         return all(str(a.get(k) or "").strip() == str(b.get(k) or "").strip() for k in campos)
 
     def es_salida(self):
-        return bool(RE_SALIR.match(normalizar_frase(self.userMessageText)))
+        crudo = self.userMessageText or ""
+        # F2-13: «No, salir»: un «no» con pausa delante también es salir. «No quiero salir», no.
+        m = re.match(r"\s*no\s*[,.;:!]+\s*(.+)$", crudo, re.IGNORECASE)
+        texto = normalizar_frase(m.group(1) if m else crudo)
+        # «Vale, salir», «sí, salir», «bueno, adiós»: sin el relleno de delante. «Vale, cancela»
+        # no: a «¿Cancelo el #12?» es cancelarlo (F2-03).
+        sin_relleno = re.sub(r"^(?:(?:vale|si|bueno|pues|ok|okey|venga)\s+)+", "", texto)
+        if sin_relleno != texto and sin_relleno.startswith("cancel"):
+            sin_relleno = texto
+        return bool(RE_SALIR.match(sin_relleno))
 
     def es_afirmacion(self):
-        return bool(RE_SI.match(normalizar_frase(self.userMessageText)))
+        texto = normalizar_frase(self.userMessageText)
+        # F2-13: no es un «sí» si dice salir («vale, salir»), pone una condición («sí, pero…») o
+        # pregunta («sí, ¿y a qué hora suena?»): se vuelve a preguntar, como en PedidoPienso.
+        if (RE_SALIR_NO_SI.search(texto) or re.search(r"\bpero\b", texto)
+                or "?" in (self.userMessageText or "")):
+            return False
+        return bool(RE_SI.match(texto))
 
     def es_negacion(self):
         """«no», o cualquier duda («vale, no, espera»): no se confirma."""
@@ -336,14 +384,16 @@ class ReminderAgent:
             return None  # habla de los ya creados («el de pedir pienso»)
         if not self.pide_otro_agente(texto):
             return None
-        return "preguntar" if self.hay_recordatorio_a_medias() else "dejar"
+        # «Déjalo, quiero pedir pienso»: ya ha dicho que lo deja, no se le pregunta (F2-13).
+        return "preguntar" if self.hay_recordatorio_a_medias() and not RE_DEJA.search(texto) else "dejar"
 
     def aplicar_cambio_de_agente(self, decision):
         parms = self.chatGPTResponse["ModelParms"]
         cambio = self.prev_parms().get("CambioAgente")
         if decision == "dejar":
             self.set_estado("REM_EXIT")  # processResponse cierra la conversación
-            inicio = "Vale, dejo el recordatorio." if isinstance(cambio, dict) else "Esto es para recordatorios."
+            dejado = isinstance(cambio, dict) or self.hay_recordatorio_a_medias()
+            inicio = "Vale, dejo el recordatorio." if dejado else "Esto es para recordatorios."
             self.set_message(
                 f"{inicio} Dime otra vez lo del pienso y te atiende el agente de pedidos.",
                 "Dime otra vez lo del pienso.",
@@ -380,6 +430,7 @@ class ReminderAgent:
             or fechas.dia_explicito(texto, original)
             or RE_OTRO_DIA.search(texto)
             or fechas.franja(texto, estricta=True)
+            or fechas.hora_sin_numero(texto)          # «a medianoche» (F2-13)
             or RE_TONO.search(texto)
             or RE_CAMBIO_TEXTO.search(texto)
         )
@@ -468,6 +519,7 @@ class ReminderAgent:
         llm_id = str((llm_parms.get("Reminder") or {}).get("ReminderId") or "").strip() \
             if isinstance(llm_parms.get("Reminder"), dict) else ""
         self.cancelar_id = llm_id if llm_id.isdigit() else ""
+        self.id_del_llm = self.cancelar_id
         self.cancelar_confirmado = False
         # Funcionalidad 3: mover uno que ya existe. Lo reconoce el código, no el LLM.
         if self.gestionar_mover(texto, self.cancelar_id):
@@ -537,6 +589,10 @@ class ReminderAgent:
         else:
             # «para el 1»: el código pone la próxima vez que llega ese día (no el LLM).
             self.resolver_dia_sin_mes(reminder)
+            # F2-13: «mañana», «el lunes», «el 1 de enero» también los calcula el código, y una
+            # hora que el usuario no ha dicho («recuérdame regar mañana») no vale.
+            self.corregir_dia_nombrado(reminder, texto)
+            self.descartar_hora_no_dicha(reminder, texto)
             # «a las 2»: ¿de la mañana o de la tarde? («a las 12»: ¿del mediodía o de la noche?)
             # Lo decide el código mirando el texto.
             pendiente = self.resolver_franja(reminder)
@@ -598,7 +654,7 @@ class ReminderAgent:
         texto_aviso = normalizar_frase(reminder["Texto"])
         if texto_aviso:
             frase = frase.replace(texto_aviso, " ")
-        if fechas.varias_horas(frase):
+        if fechas.varias_horas(fechas.quitar_cantidades(frase)):  # «a las 2 vacas» no es otra hora (F2-13)
             # El agente crea uno cada vez: se avisa para que el otro no se pierda en silencio.
             aviso = "Creo uno cada vez; el otro pídemelo después."
             self.set_message(f"{aviso}\n{pantalla}\n¿Lo creo?", f"{aviso} {voz}. ¿Lo creo?")
@@ -754,6 +810,7 @@ class ReminderAgent:
             fechas.minutos_relativos(texto) is not None
             or fechas.desplazamiento(texto) is not None
             or fechas.hora_con_minutos(texto)
+            or fechas.hora_sin_numero(texto)          # «a mediodía» (F2-13)
             or fechas.dia_consultado(re.sub(r"\bal\b", "el", texto), self.ahora().date())
         )
 
@@ -839,7 +896,16 @@ class ReminderAgent:
                 self.cancelar_id = otro
                 self.set_estado("REM_CANCEL")
                 return True
-            if self.es_negacion() and not RE_SALIR_PALABRA.search(texto):
+            if RE_EL_OTRO.search(texto) and not RE_SALIR_PALABRA.search(texto):
+                # F2-13: «no, el otro» no es «no cancelo nada» (lo que contestaba antes): se
+                # pregunta otra vez sin el que se había propuesto. Nada se cancela sin otro «sí».
+                parms["Reminder"] = self.prev_reminder()
+                self.cancelar_excluir = str(pendiente["id"])
+                self.cancelar_id = ""
+                self.set_estado("REM_CANCEL")
+                return True
+            # «Ninguno» a «¿Cancelo el #12?» también es que no (F2-13: volvía a enseñar la lista).
+            if (self.es_negacion() or RE_NINGUNO.match(texto)) and not RE_SALIR_PALABRA.search(texto):
                 parms["Reminder"] = self.prev_reminder()
                 # No REM_CANCEL: processResponse volvería a buscar qué cancelar.
                 a_medias = self.aviso_recordatorio_a_medias()
@@ -910,8 +976,14 @@ class ReminderAgent:
         # 9» -> la 9). Si fuera no queda ninguna, se mira el mensaje entero: más vale preguntar.
         sin_aviso = self.quitar_aviso(reminder, texto)
         frase_horas = sin_aviso if fechas.hora_dicha(sin_aviso) is not None else texto
+        frase_horas = fechas.quitar_cantidades(frase_horas)  # «a las 2 vacas a las 5»: la 5 (F2-13)
         # Con una corrección («a las 2, no, a las 3 de la tarde») vale la hora corregida.
         hora_texto, desde = fechas.hora_que_vale(frase_horas)
+        if hora_texto is None and not pendiente and fechas.hora_sin_numero(sin_aviso):
+            # F2-13: «a mediodía» / «a medianoche» los pone el código. Con «00:00» del LLM, «a
+            # medianoche» de hoy salía «ya ha pasado» (es el final del día: 24:00).
+            reminder["Hora"] = fechas.hora_sin_numero(sin_aviso)
+            return None
         if hora_texto is None and not pendiente:
             # Respuesta solo con la hora a «¿A qué hora?»: «5» o «cinco» también es ambigua.
             # Antes se aceptaba como 05:00 sin preguntar (auditoría).
@@ -920,10 +992,22 @@ class ReminderAgent:
                 hora_texto = fechas.hora_suelta(texto)
 
         if hora_texto is not None:
+            # F2-13: los minutos («y cuarto», «menos diez», «:30») los lee el código. Antes
+            # venían del LLM: «a las 9 menos cuarto de la noche» salía 21:00 o 20:45 según lo
+            # que devolviera. None = detrás hay algo que no entiende: se usan los del LLM.
+            minutos = fechas.minutos_de_la_hora(frase_horas, hora_texto, desde)
+            total = hora_texto * 60 + minutos if minutos is not None else None
             if not fechas.es_hora_ambigua(hora_texto):
-                return None  # «a las 21», «a las 0»: el LLM ya la tiene en 24h
+                # «a las 21», «a las 21:30», «a las 0»: en 24 h. La pone el código (antes, la
+                # del LLM: con «09:00» para «a las 21» se creaba a las 9).
+                if total is not None and total >= 0:
+                    reminder["Hora"] = f"{total // 60:02d}:{total % 60:02d}"
+                return None
             # Las 12 quedan como base 0:MM y van con mediodía/noche en vez de mañana/tarde.
-            base = fechas.base_12h(reminder["Hora"], hora_texto)
+            if total is not None and total >= 0:
+                base = time((total // 60) % 12, total % 60)
+            else:
+                base = fechas.base_12h(reminder["Hora"], hora_texto)
             franja = fechas.franja_para(base, frase_horas[desde:], estricta=True) or (
                 fechas.franja_para(base, frase_horas, estricta=True) if desde else None
             )
@@ -978,6 +1062,42 @@ class ReminderAgent:
         fecha = fecha or fechas.proximo_dia(dia, desde)
         if fecha:
             reminder["Fecha"] = fecha
+
+    def corregir_dia_nombrado(self, reminder, texto):
+        """F2-13: «hoy», «mañana», «pasado mañana», «el 1 de enero» los calcula el código; «el
+        lunes» se comprueba (el LLM no recibe el día de la semana, solo la fecha, y puede
+        equivocarse al contar). Antes valía la fecha del LLM: «pasado mañana» con 30-11 se
+        guardaba para mañana y «el 1 de enero» con 01-01-2026 decía «ya ha pasado».
+
+        - Si nombra varios días (una corrección), manda el LLM.
+        - Respuesta a «¿de la mañana o de la tarde?» («de la mañana»): no es un día.
+        - «El lunes» vale si el LLM ya ha puesto un lunes de las dos próximas semanas («el lunes
+          que viene» puede ser este o el otro); si no, el próximo lunes (hoy no cuenta).
+        """
+        if self.prev_parms().get("PendienteHora") and fechas.es_solo_franja(texto):
+            return
+        hoy = self.ahora().date()
+        dicho = fechas.dia_nombrado(self.quitar_aviso(reminder, texto), hoy)
+        if not dicho:
+            return
+        tipo, valor = dicho
+        if tipo == "fecha":
+            reminder["Fecha"] = valor
+            return
+        actual = fechas.parse_fecha(reminder.get("Fecha"), hoy)
+        if actual and actual.weekday() == valor and 0 <= (actual - hoy).days <= 13:
+            return
+        dias = (valor - hoy.weekday()) % 7 or 7
+        reminder["Fecha"] = (hoy + timedelta(days=dias)).strftime(fechas.FORMATO_FECHA)
+
+    def descartar_hora_no_dicha(self, reminder, texto):
+        """F2-13: «Recuérdame regar mañana», «avísame en un rato»: el usuario no ha dicho la hora
+        y el LLM a veces se la inventa (el prompt le dice que no). Si el mensaje no dice nada de
+        horas y antes no había ninguna, se borra y se pregunta «¿A qué hora?»."""
+        if self.prev_parms().get("PendienteHora") or self.prev_reminder()["Hora"] or not reminder.get("Hora"):
+            return
+        if not fechas.menciona_hora(texto):
+            reminder["Hora"] = ""
 
     def validateReminder(self, reminder):
         """Valida y normaliza un recordatorio.
@@ -1040,6 +1160,12 @@ class ReminderAgent:
             return resultado(False, "¿A qué hora?")
 
         instante = fechas.combinar(fecha, hora)
+        if fechas.hora_inexistente(instante):
+            # F2-13: el último domingo de marzo, en España, de las 2:00 se pasa a las 3:00: las
+            # 2:30 de ese día no existen en el reloj (SPAIN_TZ). Antes se creaba igual.
+            normalizado["Hora"] = ""
+            return resultado(False, f"El {fechas.fecha_legible(instante)} las {fechas.hora_legible(instante)} "
+                                    "no existen por el cambio de hora. Dime otra hora.")
         if instante <= ahora:
             return resultado(
                 False,
@@ -1253,6 +1379,22 @@ class ReminderAgent:
 
         texto = normalizar_frase(self.userMessageText)
         reminder_id = consultas.id_en_texto(texto) or self.cancelar_id
+        if reminder_id and reminder_id == self.id_del_llm and not self.dice_el_numero(texto, reminder_id):
+            # F2-13: «cancela el de vacunar» con ReminderId 12 del LLM proponía «¿Cancelo el #12
+            # regar?». El número del LLM solo vale si el usuario dice un número.
+            reminder_id = ""
+        if self.cancelar_excluir:
+            # «no, el otro» (F2-13): el que se propuso no es; si solo queda uno, ese.
+            reminders = [r for r in reminders if str(r.get("reminder_id")) != self.cancelar_excluir]
+            if not reminders:
+                self.salir_de_cancelar()
+                self.set_message("No tienes otro recordatorio pendiente." + self.aviso_recordatorio_a_medias(),
+                                 tarjeta=tarjetas.INFO)
+                return
+            if len(reminders) == 1:
+                self.proponer_cancelar(parms, reminders[0])
+                return
+            texto = ""  # «no el otro» no sirve para buscar por el texto
         lista = "\n".join(consultas.describir_corto(r) for r in reminders[:5])
         if reminder_id:
             elegido = next((r for r in reminders if str(r.get("reminder_id")) == reminder_id), None)
@@ -1267,6 +1409,20 @@ class ReminderAgent:
             return
 
         candidatos = consultas.buscar_por_texto(reminders, texto)
+        # F2-13: «cancela el de las 9», «borra la alarma de mañana»: también por la hora o el día
+        # que tiene (antes solo por el texto, y se enseñaba la lista entera). Mismo criterio
+        # que al mover (handle_mover).
+        por_hora, sin_hora = consultas.buscar_por_hora(reminders, texto)
+        dia = fechas.dia_consultado(texto, self.ahora().date()) if texto else None
+        if por_hora is not None or dia:
+            claves = consultas.palabras_clave(sin_hora, consultas.VACIAS_MOVER)
+            candidatos = (consultas.buscar_por_texto(reminders, sin_hora, consultas.VACIAS_MOVER)
+                          if claves else list(reminders))
+            if por_hora is not None:
+                candidatos = [r for r in candidatos if r in por_hora]
+            if dia:
+                candidatos = [r for r in candidatos
+                              if consultas.instante(r) and consultas.instante(r).date() == dia]
         if len(candidatos) == 1:
             self.proponer_cancelar(parms, candidatos[0])
             return
@@ -1274,6 +1430,13 @@ class ReminderAgent:
         lineas = "\n".join(consultas.describir_corto(r) for r in opciones[:5])
         self.set_message(f"¿Cuál cancelo? Dime el número.\n{lineas}", "¿Cuál cancelo? Dime el número.",
                          tarjetas.ELIGE)
+
+    @staticmethod
+    def dice_el_numero(texto, numero):
+        """True si el usuario dice el número `numero` (con cifras, fuera de las horas) o algún
+        número en palabras («el trece»: ese lo traduce el LLM)."""
+        cifras = [str(int(n)) for n in re.findall(r"\d+", fechas.quitar_horas(texto))]
+        return str(int(numero)) in cifras or consultas.dice_numero_en_palabras(texto)
 
     def proponer_cancelar(self, parms, reminder):
         descripcion = consultas.describir_corto(reminder)
@@ -1411,13 +1574,17 @@ class ReminderAgent:
             return antes + timedelta(minutes=minutos)
         dia = fechas.dia_consultado(re.sub(r"\bal\b", "el", frase), self.ahora().date())
         hora = fechas.hora_con_minutos(frase)
-        if not dia and not hora:
+        # «pásalo a mediodía / a medianoche» (F2-13): antes preguntaba «¿A qué día u hora?».
+        sin_numero = None if hora else fechas.hora_sin_numero(frase)
+        if not dia and not hora and not sin_numero:
             return None
         dia = dia or antes.date()
-        if not hora:
+        if not hora and not sin_numero:
             return datetime.combine(dia, antes.time())
-        h, m, pos = hora
-        if 1 <= h <= 12:
+        h, m, pos = hora or (0, 0, 0)
+        if sin_numero:
+            hhmm = sin_numero
+        elif 1 <= h <= 12:
             base = datetime.min.replace(hour=h % 12, minute=m).time()
             franja = fechas.franja_para(base, frase[pos:], estricta=True)
             if not franja:
@@ -1562,7 +1729,7 @@ class ReminderAgent:
         return None if (mensaje or "").strip().startswith("¿") else tarjetas.ERROR
 
     def set_message(self, text, voice_text=None, tarjeta=None):
-        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None. Va solo en `reply`."""
+        """tarjeta: tarjetas.INFO/ELIGE/CONFIRMA/OK/ERROR o None ([SIGO]). Va solo en `reply`."""
         text = tarjetas.quitar(self.texto_para_reloj(text))
         voice_text = tarjetas.quitar(self.texto_para_reloj(voice_text)) if voice_text else voice_text
         message_text = (text or "").strip() or "Indicame que necesitas."
@@ -1576,10 +1743,27 @@ class ReminderAgent:
             return self._tarjeta
         # El resumen y los avisos de «ya tienes otro» esperan un sí: tarjeta de confirmar.
         estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
-        return tarjetas.CONFIRMA if estado == "REM_CONFIRM" else None
+        # Lo demás, [SIGO]: el reloj distingue así lo nuestro de Brain charlando.
+        return tarjetas.CONFIRMA if estado == "REM_CONFIRM" else tarjetas.SIGO
+
+    def evitar_bucle(self):
+        """F2-13: si el reloj iba a repetir lo mismo que en el mensaje anterior («¿Qué recordatorio
+        quieres retrasar?» dos veces, registro de Luca 01:41), se dice qué se espera con un
+        ejemplo y «di salir para terminar». Solo cambia el texto; el estado sigue igual. No en
+        las consultas (repetir la lista es la respuesta) ni al cerrar."""
+        estado = str((self.chatGPTResponse.get("ModelParms") or {}).get("Estado") or "")
+        if (self.delete_conversation_requested or getattr(self, "ruido", False)
+                or estado in self.INFO_STATES or estado in self.EXIT_STATES):
+            return
+        nuevo = bucles.orientar(self.chatGPTResponse.get("Message_text"),
+                                self.chatGPTResponse.get("Message_voice"),
+                                self.texto_anterior, bucles.pista_recordatorios)
+        if nuevo:
+            self.chatGPTResponse["Message_text"], self.chatGPTResponse["Message_voice"] = nuevo
 
     def build_result(self):
-        reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip()
+        self.evitar_bucle()
+        reply = tarjetas.quitar(self.chatGPTResponse.get("Message_text") or "").strip() or "Indicame que necesitas."
         voice_reply = tarjetas.quitar(self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
         result = {
             "reply": tarjetas.poner(reply, self.tarjeta_final()),

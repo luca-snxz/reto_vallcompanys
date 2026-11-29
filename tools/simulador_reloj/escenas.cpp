@@ -168,9 +168,12 @@ int main(int argc, char **argv) {
   showIdlePrompt();
   guardar("09_tarjeta_error");
 
+  // Sin etiqueta = Brain contestando sin abrir ninguno de nuestros agentes (F2-09):
+  // pagina gris de ayuda con lo que hay que decir.
   reiniciar();
-  conversacion("\xC2\xBFqu\xC3\xA9 tiempo har\xC3\xA1 ma\xC3\xB1" "ana?",
-               "Eso no lo s\xC3\xA9, solo llevo pedidos de pienso. \xC2\xBFPara qu\xC3\xA9 granja es?");
+  conversacion("\xC2\xBFQu\xC3\xA9 es el Robledal?",
+               "\xC2\xBFQuieres informaci\xC3\xB3n sobre la granja El Robledal? "
+               "Dime qu\xC3\xA9 necesitas saber.");
   showIdlePrompt();
   guardar("10_sin_etiqueta");
 
@@ -299,5 +302,33 @@ int main(int argc, char **argv) {
                "[INFO] Silos de Los Almendros: silo 1: 12000 kg; silo 2: 9000 kg; silo 3: 10000 kg.");
   showIdlePrompt();
   guardar("31_lista_silos");
+
+  // [SIGO]: nuestro agente pregunta o sigue contigo. Pagina tranquila, sin icono.
+  reiniciar();
+  conversacion("quiero pedir pienso", "[SIGO] \xC2\xBFPara qu\xC3\xA9 granja es el pedido?");
+  showIdlePrompt();
+  guardar("32_tarjeta_sigo");
+
+  reiniciar();
+  conversacion("recu\xC3\xA9rdame regar ma\xC3\xB1" "ana a las 7",
+               "[SIGO] \xC2\xBF" "A las 7 de la ma\xC3\xB1" "ana o de la tarde?");
+  showIdlePrompt();
+  guardar("33_tarjeta_sigo_recordatorio");
+
+  // Brain con un texto largo: se corta con "..." para que el recuadro se vea entero.
+  reiniciar();
+  conversacion("\xC2\xBFQu\xC3\xA9 granjas hay?",
+               "\xC2\xBFQuieres ver el listado de granjas disponibles en tu cuenta o prefieres "
+               "informaci\xC3\xB3n sobre una granja en concreto? Tambi\xC3\xA9n puedo explicarte "
+               "c\xC3\xB3mo funciona cada tipo de granja y qu\xC3\xA9 datos guardamos de cada una.");
+  showIdlePrompt();
+  guardar("34_brain_texto_largo");
+
+  // Brain despues de una respuesta nuestra (deslizando hacia arriba se ve la de antes).
+  reiniciar();
+  conversacion("s\xC3\xAD", "[OK] Pedido 1234 creado. 5900 kg para la 0001.");
+  conversacion("hola", "\xC2\xA1Hola! \xC2\xBF" "En qu\xC3\xA9 puedo ayudarte hoy?");
+  showIdlePrompt();
+  guardar("35_brain_tras_pedido");
   return 0;
 }

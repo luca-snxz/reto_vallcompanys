@@ -289,7 +289,12 @@ def buscar_por_texto(reminders, texto_normalizado, vacias_extra=()):
         texto_r = fechas.quitar_acentos(r.get("text") or "")
         palabras_r = set(re.findall(r"[a-zñ]+", texto_r))
         if not texto_r and claves & {"alarma", "alarmas"}:
-            encontrados.append(r)
-        elif claves & palabras_r or any(c in texto_r for c in claves if len(c) >= 5):
-            encontrados.append(r)
-    return encontrados
+            encontrados.append((r, 1))
+        else:
+            puntos = sum(1 for c in claves if c in palabras_r or (len(c) >= 5 and c in texto_r))
+            if puntos:
+                encontrados.append((r, puntos))
+    # F2-13: «borra el de regar el huerto» con «regar» y «regar huerto» pendientes: vale el que
+    # encaja con más palabras (antes se preguntaba entre los dos). Con empate, todos.
+    mejor = max((p for _, p in encontrados), default=0)
+    return [r for r, p in encontrados if p == mejor]
